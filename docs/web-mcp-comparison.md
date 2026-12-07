@@ -92,6 +92,21 @@ An explicit unversioned Git or npm command documentation query can make one dire
 In a repeat of the six additional MCP cases, all six targets ranked first and all six reading checks matched. In a separate fault-injection check, the search providers returned simulated HTTP 429 responses while the Git and npm publishers remained live. Nue returned the official Git rebase and npm ci manual URLs first. The first request recorded four rate limits. The second used the direct reference with all four search providers still in cooldown. The automated fixtures cover total and partial provider failures, skipping the fallback when an exact result exists, and blocking a redirect that changes the requested command.
 
 
+### Multilingual and public reference pages
+
+Run `node scripts/compare-web-mcp.mjs --multilingual nue exa parallel firecrawl` to test localized documentation in Japanese, Chinese, French and Spanish alongside a UNESCO listing and an RFC plain-text read. Search scoring accepts verified legacy redirects and RFC representations. Versioned pages in the requested language can meet the relevance check. Nue keeps explicit publication editions separate in results. Reading uses the same 12,000-character evidence window as the earlier runs.
+
+| Server | Target at rank 1 | Target in first 5 | Reading checks matched |
+| --- | ---: | ---: | ---: |
+| Nue before alias and ranking changes | 4/6 | 6/6 | 6/6 |
+| Nue after changes | 5/6 | 6/6 | 6/6 |
+| Exa | 5/6 | 5/6 | 4/4 successful reads |
+| Parallel | 4/6 | 5/6 | 6/6 |
+| Firecrawl | 2/6 | 3/6 | 6/6 |
+
+Exa's fifth read received a quota response. The sixth was skipped. On the French MDN query, the reference moved from second to first. The Chinese CSS result and the RFC result each occupied one top-five slot after merging their observed URL equivalents. The UNESCO listing remained second behind another official Taj Mahal source. These are live runs with independently acquired results. The regression fixtures also check the ranking and alias decisions with fixed inputs.
+
+
 ## What this PR measures
 
 Search and extraction vendors already bundle individual page reads, sitemaps and managed crawl. The change targets static public documentation where local execution is enough. The server contacts the requested site directly, traverses links in breadth-first order, bounds the pending queue and rejects scope-changing redirects before issuing a follow-up request. Browser-based servers remain the capability reference for interaction and rendered JavaScript. Search quality, provider latency, dynamic rendering, and researcher answer quality require separate comparative measurements on matched inputs.

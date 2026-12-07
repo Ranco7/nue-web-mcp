@@ -44,7 +44,31 @@ const additionalCases = [
     url: 'https://docs.npmjs.com/cli/v11/commands/npm-ci',
     evidence: /package-lock\.json/iu },
 ];
-const useAdditionalCases = process.argv.includes('--additional-cases');
+const multilingualCases = [
+  { id: 'python-csv-ja', query: 'Python csv reader newline 日本語ドキュメント',
+    url: 'https://docs.python.org/ja/3/library/csv.html',
+    evidence: /改行|文字列のイテラブル/iu },
+  { id: 'mdn-display-zh', query: 'MDN CSS display 属性 中文文档',
+    url: 'https://developer.mozilla.org/zh-CN/docs/Web/CSS/Reference/Properties/display',
+    evidence: /块级|行内/iu },
+  { id: 'mdn-fetch-fr', query: 'MDN Fetch API documentation en français',
+    url: 'https://developer.mozilla.org/fr/docs/Web/API/Fetch_API',
+    evidence: /requêtes? HTTP|requêtes? réseau/iu },
+  { id: 'mdn-promise-es', query: 'MDN Promise documentación en español estados',
+    url: 'https://developer.mozilla.org/es/docs/Web/JavaScript/Reference/Global_Objects/Promise',
+    evidence: /pendiente|cumplida|rechazada/iu },
+  { id: 'unesco-taj-mahal', query: 'Taj Mahal UNESCO World Heritage official site white marble',
+    url: 'https://whc.unesco.org/en/list/252/',
+    evidence: /white marble/iu },
+  { id: 'rfc-ascii', query: 'RFC 20 ASCII format for network interchange RFC Editor',
+    url: 'https://www.rfc-editor.org/rfc/rfc20.txt',
+    evidence: /ASCII FORMAT FOR NETWORK INTERCHANGE/iu },
+];
+const suiteFlags = ['--additional-cases', '--multilingual'];
+const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
+if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
+const fixtures = selectedSuites[0] === '--additional-cases' ? additionalCases :
+  selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 
 const searchObjective = 'Find the official documentation that best matches the search query.';
 const readObjective = 'Read the public documentation at the supplied URL.';
@@ -102,11 +126,18 @@ function normalizeUrl(raw) {
   const url = new URL(raw);
   let path = url.pathname.replace(/\/{2,}/gu, '/').replace(/\/$/u, '');
   const host = url.hostname.replace(/^www\./u, '');
-  if (host === 'docs.python.org') path = path.replace(/^\/3\.\d{1,2}\/library\//u, '/3/library/');
+  if (host === 'docs.python.org') path = path.replace(/^(\/(?:[a-z-]+\/)?)3\.\d{1,2}\/library\//u, (_match, prefix) => prefix + '3/library/');
   if (host === 'git-scm.com') path = path.replace(/^(\/docs\/git-(?:reset|rebase))\.html$/u, '$1');
   if (host === 'docs.npmjs.com') path = path.replace(/^\/cli\/(?:v\d+\/)?commands\/npm-ci$/u, '/cli/v11/commands/npm-ci');
   if (host === 'developer.mozilla.org')
     path = path.replace(/^\/en-US\/docs\/Web\/HTTP\/Status\/(401|429|503)$/u, '/en-US/docs/Web/HTTP/Reference/Status/$1');
+  if (/^(?:rfc-editor\.org|ietf\.org|datatracker\.ietf\.org)$/u.test(host) &&
+      /^\/(?:rfc|info|doc(?:\/html)?|ietf-ftp\/rfc)\/rfc0*20(?:\.(?:txt|html|pdf))?$/u.test(path))
+    return 'rfc-editor.org/rfc/rfc20.txt';
+  if (host === 'developer.mozilla.org') {
+    if (/^\/zh-cn\/docs\/web\/css\/display$/iu.test(path)) path = '/zh-CN/docs/Web/CSS/Reference/Properties/display';
+    path = path.replace(/^\/fr-FR\/docs\//iu, '/fr/docs/');
+  }
   const key = host + path;
   return verifiedAliases.get(key) ?? key;
 }
@@ -155,7 +186,7 @@ async function measure(vendor, config, client, task, fixture) {
   }
 }
 
-const selected = process.argv.slice(2).filter(arg => arg !== '--additional-cases');
+const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg));
 const names = selected.length ? selected : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
@@ -198,7 +229,7 @@ async function run(vendor) {
   try {
     for (const task of ['search', 'read']) {
       if (!config[task]) continue;
-      for (const fixture of useAdditionalCases ? additionalCases : cases) {
+      for (const fixture of fixtures) {
         const start = performance.now();
         const row = await measure(vendor, config, client, task, fixture);
         const elapsedMs = Math.round(performance.now() - start);

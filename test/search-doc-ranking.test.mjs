@@ -37,3 +37,11 @@ test('an exact reference can offset one extra provider vote', () => {
   assert.equal(ranked[0].url, docs);
   assert.deepEqual(ranked[0].sourceRanks, { a: 1 });
 });
+
+test('localized MDN lookups prefer the named reference page within the requested language', () => {
+  const root = 'https://developer.mozilla.org/fr/docs/Web/API/Fetch_API';
+  const guide = root + '/Using_Fetch';
+  const english = root.replace('/fr/', '/en-US/');
+  const result = rank('MDN Fetch API documentation en français', [guide, root, english]);
+  assert.deepEqual(result, [root, guide, english]);
+});

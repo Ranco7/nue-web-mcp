@@ -34,3 +34,19 @@ test('documentation aliases merge without collapsing languages or anchors', () =
     [wai, [apex]], [apex + '#decorative', undefined],
   ]);
 });
+
+test('localized MDN redirects and RFC representation links retain one identity per document', () => {
+  const mdn = 'https://developer.mozilla.org';
+  const css = mdn + '/zh-CN/docs/Web/CSS/Reference/Properties/display';
+  const french = mdn + '/fr/docs/Web/API/Fetch_API';
+  const rfc = 'https://www.rfc-editor.org/info/rfc20/';
+  const aliases = [
+    [css, mdn + '/zh-CN/docs/web/css/display'],
+    [french, mdn + '/fr-FR/docs/Web/API/Fetch_API'],
+    [rfc, 'https://rfc-editor.org/rfc/rfc20.html?format=pdf', 'https://www.ietf.org/rfc/rfc0020'],
+  ];
+  const unique = [css.replace('zh-CN', 'en-US'), french + '/Using_Fetch', rfc + '#citations'];
+  const groups = groupResults([{ key: 'fixture', results: [...aliases.flat(), ...unique]
+    .map(url => ({ url, title: url })) }]);
+  assert.deepEqual(describeGroups(groups).map(row => row.url), [...aliases.map(pair => pair[0]), ...unique]);
+});
