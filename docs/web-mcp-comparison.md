@@ -122,6 +122,15 @@ Run `node scripts/compare-web-mcp.mjs --long-evidence nue exa parallel firecrawl
 The SQLite schema version case improved from a miss to a hit. All five Nue replies now carry fragment scopes at this budget. The underlying offsets include 150,034 for the Node CLI flag and 506,421 for the RFC 9110 section in this run. The regression tests construct HTML beyond 200,000 UTF-16 code units and check that returned quotes are literal slices of the extracted page for ordinary heading IDs, linked headings, qualified Sphinx definitions and legacy named anchors. They also check that the fragment bounds survive response compaction.
 
 
+### Research checkpoint and retry behavior
+
+Run `node --test test/research-resume.test.mjs` to exercise start, status and resume through MCP with controlled provider and page responses. A page temporarily returns HTTP 503 for the second of two queries. Resuming with one additional page attempt retries that uncovered query and recovers an anchored passage beyond 200,000 UTF-16 code units. A second fixture keeps one page unavailable and verifies that a later resume spends its next page attempt on an alternative. A terminal HTTP 401 has a distinct `search_failed` gap and partial status.
+
+The previous PR revision (`fd30bd4`) spent the additional page attempt on a query that already had a quote and still reported the other query as pending. Its terminal-error fixture reported `partial: false` without evidence. The updated tests cover both differences.
+
+A live smoke test used two queries about Python TOML parsing and W3C decorative images. With two provider searches and two page attempts, both queries had one source with a matching passage. Resuming with a four-page budget increased both counts to two while keeping the provider search count at two. Both queries still had unread candidates. The retry and live research checks measure Nue's checkpoint contract. The competitor research tools in the matrix have different job and quota interfaces, and these checks do not provide a comparative research-quality score.
+
+
 ## What this PR measures
 
 Search and extraction vendors already bundle individual page reads, sitemaps and managed crawl. The change targets static public documentation where local execution is enough. The server contacts the requested site directly, traverses links in breadth-first order, bounds the pending queue and rejects scope-changing redirects before issuing a follow-up request. Browser-based servers remain the capability reference for interaction and rendered JavaScript. Search quality, provider latency, dynamic rendering, and researcher answer quality require separate comparative measurements on matched inputs.
