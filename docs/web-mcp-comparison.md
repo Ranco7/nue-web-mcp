@@ -176,6 +176,15 @@ Exa and Parallel use one scoped search followed by one batch read of up to three
 The W3C target was the new hit. Query guidance moved the Decision Tree ahead of generic links at the same depth. Nue also reports candidate page attempts and the stop reason, including in compact replies. The timings describe one Cloud run through its configured proxy.
 
 
+## Installation and transport checks
+
+Run `node --test test/transport-contract.test.mjs` to check the stdio executable, Streamable HTTP and the Worker transport through the MCP client SDK. Stdio and HTTP expose the same ten Full tools. The Worker exposes nine tools because its deployment does not provide the filesystem checkpoint store used by research. All three expose the local inspection option and return a tool error for an invalid URL.
+
+A copy of the `npm pack` tarball installed successfully in a clean temporary directory. Both packaged command launchers initialized on Node 20.20.2 and listed the expected tools, and the package contained this comparison. A separate check initialized the compiled Worker bundle and verified tool discovery and error handling through its request handler.
+
+The Worker now rejects unsupported protocol versions on subsequent HTTP requests while continuing to negotiate initialization. Invalid JSON-RPC identifiers return HTTP 400. The HTTP entry point forwards a caller-supplied research directory and attaches its disconnect signal to the web request. Against the previous PR revision (`0ffcdd8`), the unsupported-version and checkpoint-location tests failed.
+
+
 ## Public-site smoke check
 
 Run the following after installation. The check uses the normal direct reader by default. On a network that requires a managed HTTP proxy, opt in to its existing environment configuration with `NUE_SMOKE_PROXY=1`. This setting is for the command below.
