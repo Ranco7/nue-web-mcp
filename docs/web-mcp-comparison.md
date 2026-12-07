@@ -43,6 +43,42 @@ Run `npm ci` and `node --test test/crawl-site.test.mjs`. The fixture exercises t
 | Keyless static-site fixture | Attempts a Firecrawl scrape for the seed | Four ordered rows, including the in-scope request that reports its redirect error. Zero vendor requests. |
 | Crawl with Firecrawl configured | Firecrawl scrape | Firecrawl scrape by default. Caller can choose local. |
 | Limit of two page attempts | Hosted reads | Two direct requests on the bounded fixture, with three discovered pages left queued. |
-| Public-site smoke test | Not measured | W3C connection failed in the test environment. Live-site performance and success rate remain unmeasured. |
+| Public-site smoke test | Not measured | Three readable rows each on W3C WAI, MDN HTTP and GitHub repository docs over the configured Cloud proxy. The default direct dispatcher encountered outbound connection errors in Cloud. |
 
 Page attempts count candidate URLs. Redirect hops can add HTTP requests, and different aliases can lead to the same final URL. Duplicate final URLs appear once in results. `remaining` counts discovered pages that could still be processed within the depth limit. `discoveryTruncated` signals that the pending queue reached its cap. The path prefix matches a path or its descendants, so `/docs` includes `/docs/setup` and excludes `/docsets`.
+
+## Public-site smoke check
+
+Run the following after installation. The check uses the normal direct reader by default. On a network that requires a managed HTTP proxy, opt in to its existing environment configuration with `NUE_SMOKE_PROXY=1`. This setting is for the command below.
+
+```sh
+node --input-type=module <<'NODE'
+import { EnvHttpProxyAgent } from 'undici';
+import { publicDispatcher } from './lib/public-network.mjs';
+import { crawlSite } from './lib/research.mjs';
+
+const dispatcher = process.env.NUE_SMOKE_PROXY === '1'
+  ? new EnvHttpProxyAgent() : publicDispatcher;
+const urls = [
+  'https://www.w3.org/WAI/',
+  'https://developer.mozilla.org/en-US/docs/Web/HTTP/',
+  'https://docs.github.com/en/repositories/',
+];
+try {
+  for (const url of urls) {
+    const result = await crawlSite(
+      { url, pathPrefix: new URL(url).pathname, limit: 3, depth: 1, maxChars: 500 },
+      { crawlDispatcher: dispatcher },
+    );
+    const rows = result.results.map(({ finalUrl, depth, text, error }) => ({
+      finalUrl, depth, chars: text?.length, error,
+    }));
+    console.log(JSON.stringify({ url, remaining: result.remaining, rows }));
+    if (rows.length !== 3 || rows.some(row => !row.chars || row.error))
+      process.exitCode = 1;
+  }
+} finally {
+  await dispatcher.close();
+}
+NODE
+```

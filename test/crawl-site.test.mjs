@@ -78,7 +78,7 @@ test('keyless site crawl follows public links breadth-first without vendor reque
   assert.deepEqual(requests, [seed, child]);
 
   requests.length = 0;
-  const seedOnly = await crawl({ depth: 0 });
+  const seedOnly = await crawl({ depth: 0, pathPrefix: '/docs/' });
   assert.equal(seedOnly.results.length, 1);
   assert.equal(seedOnly.remaining, 0);
   assert.deepEqual(requests, [seed]);
