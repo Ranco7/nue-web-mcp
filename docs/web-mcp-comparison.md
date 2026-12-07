@@ -1,0 +1,48 @@
+# Web MCP comparison
+
+Snapshot: 2026-12-07. This is a public discovery sample. It covers separately maintained MCP servers whose primary workflow is public web search, site discovery, reading, extraction, research or browser interaction. API-only services and directory mirrors are excluded. Search results came from Exa across general search, research, keyless and regional search, fetch, site extraction and browser automation. The [MCP Registry](https://registry.modelcontextprotocol.io/) and [Awesome MCP Servers search index](https://github.com/TensorBlock/awesome-mcp-servers/blob/main/docs/search.md) surface additional implementations. Unlisted servers and changes after the snapshot can affect coverage.
+
+The matrix records capabilities exposed by each MCP offering according to linked first-party material. It does not score output quality, latency or reliability. Credentials and plan requirements vary by operation and deployment. Keyless hosted access still routes requests through the hosted provider.
+
+| MCP | Publicly documented focus | Reference |
+| --- | --- | --- |
+| Nue Web MCP | Multi-provider search and reading, public X adapters, query-scoped evidence, output continuation, sitemap discovery and checkpointed research. This PR adds local static-site traversal. | [Nue README](../README.en.md) |
+| Tavily | Search and extract, map, crawl and multi-source research. Its documented keyless tools are Search and Extract. | [Tavily MCP](https://docs.tavily.com/documentation/mcp) |
+| Firecrawl | Search, scrape, structured extraction, file parsing, map, crawl, interaction and agent jobs, with mode-dependent availability. Hosted keyless exposes search, scrape and parse. | [Firecrawl tools](https://docs.firecrawl.dev/mcp-server/tools) |
+| Exa | Web search, code context, company research and web fetch with configurable tool availability. | [Exa MCP](https://exa.ai/docs/get-started/exa-mcp) |
+| Parallel | Search, web fetch, image search, verticals and decision evidence. Its research tool requires authorization. | [Parallel transports and tools](https://docs.parallel.ai/integrations/mcp/programmatic-use) |
+| Brave Search | Web, local, image, video and news search, LLM context and grounded answers. | [Brave Search MCP](https://github.com/brave/brave-search-mcp-server) |
+| Perplexity | Web search, grounded chat, reasoning and deep research. | [Perplexity MCP](https://docs.perplexity.ai/docs/getting-started/integrations/mcp-server) |
+| Linkup | Web search with selectable depth and sourced or structured output. | [Linkup MCP](https://docs.linkup.so/pages/integrations/mcp/mcp) |
+| Kagi | Search and web summarization through Kagi's MCP server. | [Kagi MCP](https://github.com/kagisearch/kagimcp) |
+| You.com | Web search, content access and research tools. | [You.com MCP](https://you.com/docs/agents/mcp-server) |
+| Bocha | Web search backed by Bocha, useful for evaluating Chinese search coverage. | [Bocha MCP](https://github.com/BochaAI/bocha-search-mcp) |
+| mcp-searxng | Search, suggestions and URL reading backed by an operator-selected SearXNG instance. | [mcp-searxng tools](https://github.com/ihor-sokoliuk/mcp-searxng/blob/main/docs/tools.md) |
+| OneSearch | Self-hostable MCP with search, site mapping, scrape and extract tools. | [OneSearch tool surface](https://github.com/yokingma/one-search-mcp/) |
+| keyless-web-search-mcp | Keyless web search via a local MCP server. | [Project README](https://github.com/dollarser/keyless-web-search-mcp) |
+| Web Researcher MCP | Multi-step web research tools and configurable providers. | [Tool specifications](https://zoharbabin.com/web-researcher-mcp/docs/tools/) |
+| MCP Fetch | Single URL to Markdown, raw mode and offset-based continuation. | [Reference Fetch server](https://github.com/modelcontextprotocol/servers/blob/main/src/fetch/README.md) |
+| Bright Data | Search and web fetch, batch operations, dataset scrapers and job status. | [Bright Data MCP tools](https://docs.brightdata.com/products/mcp-server/tools) |
+| Apify Web Fetch | Web extraction through the `apify/web-fetch` Actor. | [Actor MCP](https://apify.com/apify/web-fetch/api/mcp) |
+| Playwright | Browser interaction via structured accessibility snapshots. | [Playwright MCP](https://playwright.dev/docs/getting-started-mcp) |
+| Chrome DevTools | Browser automation, network and console inspection, performance tracing. | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) |
+| Browserbase | Hosted browser sessions, natural-language actions and structured extraction through Stagehand. | [Browserbase MCP](https://docs.browserbase.com/integrations/mcp/introduction) |
+| Browser Use | Hosted browser interaction for agent clients. | [Browser Use MCP](https://browser-use.com/mcp) |
+| Browserless | Managed browser access through its MCP offering. | [Browserless MCP](https://docs.browserless.io/mcp/overview) |
+| Steel | Managed browser sessions and controls. | [Steel MCP](https://steel.dev/docs/control/mcp-server) |
+| Cloudflare Browser Rendering | Browser-rendered page reads, screenshots and additional browser-rendering tools. | [Cloudflare Browser Rendering MCP](https://github.com/cloudflare/mcp-server-cloudflare/tree/main/apps/browser-rendering) |
+
+## What this PR measures
+
+Search and extraction vendors already bundle individual page reads, sitemaps and managed crawl. The change targets static public documentation where local execution is enough. The server contacts the requested site directly, traverses links in breadth-first order, bounds the pending queue and rejects scope-changing redirects before issuing a follow-up request. Browser-based servers remain the capability reference for interaction and rendered JavaScript. Search quality, provider latency, dynamic rendering, and researcher answer quality require separate comparative measurements on matched inputs.
+
+Run `npm ci` and `node --test test/crawl-site.test.mjs`. The fixture exercises the real MCP SDK handshake and tool call with deterministic outbound HTTP responses. The first scenario supplies static documentation, a duplicate fragment, a redirect alias, a scope-changing redirect, and a second-depth leaf. It asserts request order, returned rows, stable path boundaries, and limit and depth behavior. The test also verifies engine selection when a Firecrawl key is configured.
+
+| Check | Base `1227d95` | This change |
+| --- | --- | --- |
+| Keyless static-site fixture | Attempts a Firecrawl scrape for the seed | Four ordered rows, including the in-scope request that reports its redirect error. Zero vendor requests. |
+| Crawl with Firecrawl configured | Firecrawl scrape | Firecrawl scrape by default. Caller can choose local. |
+| Limit of two page attempts | Hosted reads | Two direct requests on the bounded fixture, with three discovered pages left queued. |
+| Public-site smoke test | Not measured | W3C connection failed in the test environment. Live-site performance and success rate remain unmeasured. |
+
+Page attempts count candidate URLs. Redirect hops can add HTTP requests, and different aliases can lead to the same final URL. Duplicate final URLs appear once in results. `remaining` counts discovered pages that could still be processed within the depth limit. `discoveryTruncated` signals that the pending queue reached its cap. The path prefix matches a path or its descendants, so `/docs` includes `/docs/setup` and excludes `/docsets`.

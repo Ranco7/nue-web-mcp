@@ -22,7 +22,8 @@
     "bin",
     "README.md",
     "LICENSE",
-    "README.en.md"
+    "README.en.md",
+    "docs/web-mcp-comparison.md"
   ],
   "engines": {
     "node": ">=20"

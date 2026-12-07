@@ -63,6 +63,10 @@ curl -fsS http://127.0.0.1:8787/health
 
 远程客户端接入时，保持 Nue 监听回环地址，用反向代理在 **HTTPS** 上转发 `/mcp`，并用 systemd 等服务管理器托管 Node 进程。为服务设置 `MCP_AUTH_TOKEN`，通过客户端或接入层发送对应的 Bearer 凭据。面向浏览器的接入可设置 `ALLOWED_ORIGINS`；来源白名单不能代替鉴权。自托管实例具备对外发起请求的能力，建议只向受信任的用户开放。
 
+## 读取文档子树
+
+Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` 会沿链接读取指定站点和路径内的公开静态页面。本地模式无需供应商凭据。配置 `FIRECRAWL_API_KEY` 后，默认使用 Firecrawl，也可以显式选择 `local`。参见 [Web MCP 竞品对照和可复跑的抓取验证](docs/web-mcp-comparison.md)。
+
 ## 配置
 
 | 环境变量 | 用途 |

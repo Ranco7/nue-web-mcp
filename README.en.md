@@ -63,6 +63,10 @@ An `ok` value of `true` means the service is running. The response also lists th
 
 For remote access, keep Nue bound to the loopback address, forward `/mcp` over **HTTPS** through a reverse proxy, and run the Node process under a service manager such as systemd. Set `MCP_AUTH_TOKEN` and configure the client or gateway to send it as a Bearer token. For browser clients, configure `ALLOWED_ORIGINS` as needed; it does not replace authentication. Since Nue makes outbound web requests, restrict access to trusted users.
 
+## Read a documentation subtree
+
+In Full mode, `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` follows public static page links within the requested origin and path. Local mode needs no vendor credentials. If you configure `FIRECRAWL_API_KEY`, Firecrawl remains the default crawl engine unless you select `local`. See the [Web MCP comparison and reproducible crawl checks](docs/web-mcp-comparison.md).
+
 ## Configuration
 
 | Environment variable | Purpose |
