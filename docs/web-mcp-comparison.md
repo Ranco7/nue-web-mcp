@@ -131,6 +131,18 @@ The previous PR revision (`fd30bd4`) spent the additional page attempt on a quer
 A live smoke test used two queries about Python TOML parsing and W3C decorative images. With two provider searches and two page attempts, both queries had one source with a matching passage. Resuming with a four-page budget increased both counts to two while keeping the provider search count at two. Both queries still had unread candidates. The retry and live research checks measure Nue's checkpoint contract. The competitor research tools in the matrix have different job and quota interfaces, and these checks do not provide a comparative research-quality score.
 
 
+### Structured extraction with source offsets
+
+Run `node scripts/compare-web-mcp.mjs --structured`. It requests the same strict top-level string field schemas for RFC 9110, RFC 9111 and React npm metadata through Nue's local inspection and Firecrawl's JSON scrape format. The runner counts exact field values, extra fields and, on Nue, whether JSON-decoding each quoted slice yields the expected value at the reported offsets.
+
+| Engine | Correct fields | Extra fields | Verified field offsets |
+| --- | ---: | ---: | ---: |
+| Nue local inspection | 8/8 across three documents | 0 | 8/8 |
+| Firecrawl anonymous JSON scrape | —, first call rate limited | — | — |
+
+Use `engine: "local"` on `nue_mcp_inspect_page` to fetch source text directly and extract top-level JSON fields, labeled values and simple two-cell field/value rows. It omits a scalar when the source supplies conflicting verified values and returns both alternatives with their quotes. The direct engine supports static text and comparisons with supplied `previousText`. PDF page parsing, content selectors and provider-managed change tracking require the hosted engine. The live suite tests literal JSON metadata; the regression fixtures cover HTML tables, escaped strings and contradictory values.
+
+
 ## What this PR measures
 
 Search and extraction vendors already bundle individual page reads, sitemaps and managed crawl. The change targets static public documentation where local execution is enough. The server contacts the requested site directly, traverses links in breadth-first order, bounds the pending queue and rejects scope-changing redirects before issuing a follow-up request. Browser-based servers remain the capability reference for interaction and rendered JavaScript. Search quality, provider latency, dynamic rendering, and researcher answer quality require separate comparative measurements on matched inputs.

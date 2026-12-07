@@ -89,13 +89,22 @@ const crawlCases = [
   { id: 'w3c-alt-decision-tree', url: 'https://www.w3.org/WAI/tutorials/images/',
     query: 'decision tree', target: 'https://www.w3.org/WAI/tutorials/images/decision-tree/' },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl'];
+const structuredCases = [
+  { id: 'rfc-9110-metadata', url: 'https://www.rfc-editor.org/rfc/rfc9110.json',
+    expected: { doc_id: 'RFC9110', title: 'HTTP Semantics', status: 'INTERNET STANDARD' } },
+  { id: 'rfc-9111-metadata', url: 'https://www.rfc-editor.org/rfc/rfc9111.json',
+    expected: { doc_id: 'RFC9111', title: 'HTTP Caching', status: 'INTERNET STANDARD' } },
+  { id: 'npm-react-metadata', url: 'https://registry.npmjs.org/react/latest',
+    expected: { name: 'react', license: 'MIT' } },
+];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
 const crawl = selectedSuites[0] === '--crawl';
+const structured = selectedSuites[0] === '--structured';
 const prioritizeLinks = !process.argv.includes('--without-query');
-const fixtures = crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+const fixtures = structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -279,6 +288,35 @@ async function measureCrawl(vendor, config, client, fixture) {
   }
 }
 
+async function measureStructured(vendor, client, fixture) {
+  const keys = Object.keys(fixture.expected);
+  const schema = {
+    type: 'object', required: keys, additionalProperties: false,
+    properties: Object.fromEntries(keys.map(key => [key, { type: 'string' }])),
+  };
+  const name = vendor === 'nue' ? 'nue_mcp_inspect_page' : 'firecrawl_scrape';
+  const args = vendor === 'nue'
+    ? { url: fixture.url, engine: 'local', schema, maxChars: 20000, maxOutputChars: 26000 }
+    : { url: fixture.url, objective: 'Extract the requested JSON metadata fields.',
+      formats: [{ type: 'json', schema }] };
+  try {
+    const payload = payloadOf(await client.callTool({ name, arguments: args }, undefined, { timeout: 25000 }), vendor);
+    const fields = (vendor === 'nue' ? payload.fields : payload.json ?? payload.data?.json) ?? {};
+    const verified = vendor === 'nue' ? keys.filter(key => payload.evidence?.some(row =>
+      row.path === '/' + key && payload.text?.slice(row.start, row.end) === row.quote &&
+      JSON.parse(row.quote) === fixture.expected[key],
+    )) : undefined;
+    return {
+      status: 'ok', expected: keys.length,
+      correct: keys.filter(key => fields[key] === fixture.expected[key]).length,
+      extra: Object.keys(fields).filter(key => !keys.includes(key)),
+      ...(verified && { verified: verified.length }),
+    };
+  } catch (error) {
+    return { status: failure(error) };
+  }
+}
+
 async function measure(vendor, config, client, task, fixture) {
   const [name, args] = config[task];
   try {
@@ -301,7 +339,7 @@ async function measure(vendor, config, client, task, fixture) {
 }
 
 const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && arg !== '--without-query');
-const names = selected.length ? selected : Object.keys(vendors).filter(name => name !== 'reference');
+const names = selected.length ? selected : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
 const proxy = process.env.NUE_COMPARE_PROXY === '1' ? new EnvHttpProxyAgent() : null;
@@ -341,11 +379,13 @@ async function run(vendor) {
   }
 
   try {
-    for (const task of crawl ? ['crawl'] : longEvidence ? ['read'] : ['search', 'read']) {
-      if (task === 'crawl' ? vendor === 'reference' : !config[task]) continue;
+    for (const task of structured ? ['structured'] : crawl ? ['crawl'] : longEvidence ? ['read'] : ['search', 'read']) {
+      if (task === 'structured' ? !['nue', 'firecrawl'].includes(vendor) :
+          task === 'crawl' ? vendor === 'reference' : !config[task]) continue;
       for (const fixture of fixtures) {
         const start = performance.now();
-        const row = task === 'crawl' ? await measureCrawl(vendor, config, client, fixture)
+        const row = task === 'structured' ? await measureStructured(vendor, client, fixture) :
+          task === 'crawl' ? await measureCrawl(vendor, config, client, fixture)
           : await measure(vendor, config, client, task, fixture);
         const elapsedMs = Math.round(performance.now() - start);
         console.log(JSON.stringify({ vendor, task, case: fixture.id, elapsedMs, ...row }));
