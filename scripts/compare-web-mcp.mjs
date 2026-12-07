@@ -1,0 +1,197 @@
+import { performance } from 'node:perf_hooks';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { EnvHttpProxyAgent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
+import { createServer } from '../lib/server.mjs';
+
+const cases = [
+  { id: 'python-tomllib', query: 'Python tomllib load binary file documentation',
+    url: 'https://docs.python.org/3/library/tomllib.html',
+    evidence: /readable and binary file object/iu },
+  { id: 'mdn-429', query: 'HTTP 429 Too Many Requests Retry-After MDN',
+    url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429',
+    evidence: /retry-after.{0,160}(?:wait|retry)/iu },
+  { id: 'git-reset', query: 'Git official git reset soft HEAD index working tree',
+    url: 'https://git-scm.com/docs/git-reset',
+    evidence: /(?:leave your working tree files and the index unchanged|does not touch the index file or the working tree)/iu },
+  { id: 'github-fork', query: 'GitHub Docs fork a repository keep upstream changes',
+    url: 'https://docs.github.com/en/pull-requests/how-tos/work-with-forks/fork-a-repo',
+    evidence: /(?:upstream.{0,140}fork|fork.{0,140}upstream)/iu },
+  { id: 'w3c-alt', query: 'W3C WAI alt decision tree informative decorative image',
+    url: 'https://www.w3.org/WAI/tutorials/images/decision-tree/',
+    evidence: /(?:empty alt attribute|empty alt text)/iu },
+];
+
+const searchObjective = 'Find the official documentation that best matches the search query.';
+const readObjective = 'Read the public documentation at the supplied URL.';
+const exaPattern = /^URL: (https?:\/\/\S+)/gmu;
+const vendors = {
+  nue: {
+    search: ['nue_mcp_search', c => ({ query: c.query, limit: 5 })],
+    read: ['nue_mcp_fetch', c => ({ url: c.url, maxChars: 12000 })],
+    urls: payload => payload.results.map(result => result.url),
+    text: payload => payload.text,
+  },
+  exa: {
+    endpoint: 'https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa',
+    search: ['web_search_exa', c => ({ query: c.query, numResults: 5, objective: searchObjective })],
+    read: ['web_fetch_exa', c => ({ urls: [c.url], maxCharacters: 12000 })],
+    urls: payload => [...payload.matchAll(exaPattern)].map(match => match[1]),
+    text: payload => payload,
+  },
+  parallel: {
+    endpoint: 'https://mcp.parallel.ai/mcp',
+    search: ['web_search', c => ({ search_queries: [c.query], objective: searchObjective })],
+    read: ['web_fetch', c => ({ urls: [c.url], objective: readObjective, full_content: true })],
+    urls: payload => payload.results.map(result => result.url),
+    text: payload => payload.results.map(row => row.full_content ?? row.excerpts?.join('\n')).join('\n'),
+  },
+  firecrawl: {
+    endpoint: 'https://mcp.firecrawl.dev/v2/mcp',
+    search: ['firecrawl_search', c => ({ query: c.query, objective: searchObjective, limit: 5 })],
+    read: ['firecrawl_scrape', c => ({ url: c.url, objective: readObjective, formats: ['markdown'] })],
+    urls: payload => (payload.web ?? payload.data?.web).map(result => result.url),
+    text: payload => payload.markdown ?? payload.data?.markdown,
+  },
+  tavily: {
+    endpoint: 'https://mcp.tavily.com/mcp/',
+    search: ['tavily_search', c => ({ query: c.query, max_results: 5 })],
+    read: ['tavily_extract', c => ({ urls: [c.url] })],
+    urls: payload => payload.results.map(result => result.url),
+    text: payload => payload.results.map(result => result.raw_content).join('\n'),
+  },
+  reference: {
+    read: ['fetch', c => ({ url: c.url, max_length: 12000 })],
+    text: payload => payload,
+  },
+};
+
+// Redirect targets were checked against the documentation sites. Scope
+// the alias rules to the fixture URLs to avoid credit for unrelated pages.
+const verifiedAliases = new Map([
+  ['developer.mozilla.org/en/docs/Web/HTTP/Status/429', 'developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429'],
+  ['docs.github.com/en/get-started/quickstart/fork-a-repo', 'docs.github.com/en/pull-requests/how-tos/work-with-forks/fork-a-repo'],
+  ['docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo', 'docs.github.com/en/pull-requests/how-tos/work-with-forks/fork-a-repo'],
+]);
+
+function normalizeUrl(raw) {
+  const url = new URL(raw);
+  let path = url.pathname.replace(/\/{2,}/gu, '/').replace(/\/$/u, '');
+  const host = url.hostname.replace(/^www\./u, '');
+  if (host === 'docs.python.org') path = path.replace(/^\/3\.\d{1,2}\/library\//u, '/3/library/');
+  if (host === 'git-scm.com' && path === '/docs/git-reset.html') path = '/docs/git-reset';
+  const key = host + path;
+  return verifiedAliases.get(key) ?? key;
+}
+
+function payloadOf(reply, vendor) {
+  if (reply.isError) {
+    const message = reply.content?.find(block => block.type === 'text')?.text ?? '';
+    if (/rate.limit|daily limit|429|too many requests/iu.test(message))
+      throw new Error('rate_limited');
+    if (/unauthori[sz]ed|authentication|API key|401|403/iu.test(message))
+      throw new Error('authentication_required');
+    throw new Error('tool_error');
+  }
+  if (reply.structuredContent && !['exa', 'reference'].includes(vendor)) return reply.structuredContent;
+  const text = reply.content?.filter(block => block.type === 'text').map(block => block.text).join('\n') ?? '';
+  if (['exa', 'reference'].includes(vendor)) return text;
+  return JSON.parse(text);
+}
+
+function failure(error) {
+  const message = String(error.message);
+  if (error.code === 429 || /rate_limited|\b429\b/u.test(message)) return 'rate_limited';
+  if ([401, 403].includes(error.code) || /authentication_required|\b40[13]\b|Unauthorized/iu.test(message)) return 'authentication_required';
+  if (/timed? ?out|timeout/iu.test(message)) return 'timeout';
+  if (message === 'tool_error') return message;
+  return 'protocol_or_network_error';
+}
+
+async function measure(vendor, config, client, task, fixture) {
+  const [name, args] = config[task];
+  try {
+    const reply = await client.callTool({ name, arguments: args(fixture) }, undefined, { timeout: 25000 });
+    const payload = payloadOf(reply, vendor);
+    if (task === 'search') {
+      const ranked = config.urls(payload).filter(raw => URL.canParse(raw)).slice(0, 5);
+      const rank = ranked.findIndex(url => normalizeUrl(url) === normalizeUrl(fixture.url)) + 1;
+      return { status: ranked.length ? 'ok' : 'empty', rank: rank || null,
+        targetOccurrences: ranked.filter(url => normalizeUrl(url) === normalizeUrl(fixture.url)).length,
+        results: ranked };
+    }
+    const body = config.text(payload)?.slice(0, 12000).replace(/`/gu, '').replace(/\s+/gu, ' ').trim() ?? '';
+    return { status: body ? 'ok' : 'empty', evidence: fixture.evidence.test(body), chars: body.length,
+      ...(vendor === 'nue' ? { reader: payload.metadata?.extractor } : {}) };
+  } catch (error) {
+    return { status: failure(error), ...(typeof error.code === 'number' ? { code: error.code } : {}) };
+  }
+}
+
+const selected = process.argv.slice(2);
+const names = selected.length ? selected : Object.keys(vendors).filter(name => name !== 'reference');
+if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
+const previousDispatcher = getGlobalDispatcher();
+const proxy = process.env.NUE_COMPARE_PROXY === '1' ? new EnvHttpProxyAgent() : null;
+if (proxy) setGlobalDispatcher(proxy);
+
+async function run(vendor) {
+  const config = vendors[vendor];
+  const client = new Client({ name: 'nue-web-mcp-comparison', version: '1' });
+  let server;
+  try {
+    if (vendor === 'nue') {
+      server = createServer({ toolset: 'full', apiKey: '', fetch: proxy ? { dispatcher: proxy } : {} });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+    } else if (vendor === 'reference') {
+      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+        /^(?:PATH|SYSTEMROOT|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|UV_NATIVE_TLS|(?:https?|no|all)_proxy)$/iu.test(name)));
+      await client.connect(new StdioClientTransport({
+        command: 'uvx', args: ['mcp-server-fetch==2026.12.5'], env, stderr: 'ignore',
+      }));
+    } else {
+      const transport = new StreamableHTTPClientTransport(new URL(config.endpoint), {
+        fetch: (input, init) => fetch(input, {
+          ...init, signal: init?.signal
+            ? AbortSignal.any([init.signal, AbortSignal.timeout(28000)])
+            : AbortSignal.timeout(28000),
+        }),
+      });
+      await client.connect(transport);
+    }
+  } catch (error) {
+    console.log(JSON.stringify({ vendor, task: 'initialize', status: failure(error), ...(typeof error.code === 'number' ? { code: error.code } : {}) }));
+    await client.close();
+    await server?.close();
+    return;
+  }
+
+  try {
+    for (const task of ['search', 'read']) {
+      if (!config[task]) continue;
+      for (const fixture of cases) {
+        const start = performance.now();
+        const row = await measure(vendor, config, client, task, fixture);
+        const elapsedMs = Math.round(performance.now() - start);
+        console.log(JSON.stringify({ vendor, task, case: fixture.id, elapsedMs, ...row }));
+        if (['rate_limited', 'authentication_required'].includes(row.status)) break;
+      }
+    }
+  } finally {
+    await client.close();
+    await server?.close();
+  }
+}
+
+try {
+  for (const vendor of names) await run(vendor);
+} finally {
+  if (proxy) {
+    setGlobalDispatcher(previousDispatcher);
+    await proxy.close();
+  }
+}

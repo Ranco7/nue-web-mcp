@@ -2,6 +2,8 @@
 
 Snapshot: 2026-12-07. This is a public discovery sample. It covers separately maintained MCP servers whose primary workflow is public web search, site discovery, reading, extraction, research or browser interaction. API-only services and directory mirrors are excluded. Search results came from Exa across general search, research, keyless and regional search, fetch, site extraction and browser automation. The [MCP Registry](https://registry.modelcontextprotocol.io/) and [Awesome MCP Servers search index](https://github.com/TensorBlock/awesome-mcp-servers/blob/main/docs/search.md) surface additional implementations. Unlisted servers and changes after the snapshot can affect coverage.
 
+A separate Registry API pass queried `/v0.1/servers` for `web-search`, `web-fetch`, `web-scrap`, `web-research`, `browser`, `crawl` and `searxng`, followed every cursor, filtered out older versions and deduplicated by server name. It returned 310 candidate names, including false positives from general browser and crawler searches. The matrix includes 32 alternatives identified through this pass and the first-party source review. The candidate count is discovery coverage.
+
 The matrix records capabilities exposed by each MCP offering according to linked first-party material. It does not score output quality, latency or reliability. Credentials and plan requirements vary by operation and deployment. Keyless hosted access still routes requests through the hosted provider.
 
 | MCP | Publicly documented focus | Reference |
@@ -31,6 +33,33 @@ The matrix records capabilities exposed by each MCP offering according to linked
 | Browserless | Managed browser access through its MCP offering. | [Browserless MCP](https://docs.browserless.io/mcp/overview) |
 | Steel | Managed browser sessions and controls. | [Steel MCP](https://steel.dev/docs/control/mcp-server) |
 | Cloudflare Browser Rendering | Browser-rendered page reads, screenshots and additional browser-rendering tools. | [Cloudflare Browser Rendering MCP](https://github.com/cloudflare/mcp-server-cloudflare/tree/main/apps/browser-rendering) |
+| Keenable | Web-index-backed search and Markdown page fetch. | [Keenable MCP](https://github.com/keenableai/keenable-mcp) |
+| GroundRoute | Hosted routing and caching across six search engines. | [GroundRoute MCP](https://github.com/PROJECT-B-26/groundroute-mcp) |
+| HasData | Managed fetch, JavaScript rendering and extraction rules. | [HasData MCP](https://github.com/HasData/web-scraping-mcp) |
+| CSOAI Web Research | Search, browse pages and extract information through one server. | [CSOAI registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.CSOAI-ORG%2Fweb-research-mcp/versions/latest) |
+| JerryLiu369 Agent Web Search | Provider-neutral search with keyless defaults and grounding APIs. | [Agent Web Search registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.JerryLiu369%2Fagent-web-search/versions/latest) |
+| bumbaRasch SearXNG MCP | Self-hosted metasearch, citation references, deep search and crawling. | [SearXNG registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.bumbaRasch%2Fsearxng-mcp-server/versions/latest) |
+| Laptime | Search with result snippets and dates, Markdown page reads and a crawler. | [Laptime registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.laptimehq%2Fweb-search-mcp/versions/latest) |
+| Pipeworx Web Fetch | Live reads of individual public URLs. | [Pipeworx registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.pipeworx-io%2Fweb-fetch/versions/latest) |
+
+## Live search and reading comparison
+
+Run `node scripts/compare-web-mcp.mjs` from a checkout after `npm ci`. It runs the same five documentation cases through native MCP calls to Nue Full, Exa, Parallel, Firecrawl and Tavily. Add vendor names to select a subset. Include `reference` to run the pinned Fetch server through `uvx`. Set `NUE_COMPARE_PROXY=1` when the host requires its configured HTTP proxy. No paid credentials are passed by the runner.
+
+Search scores the reference URL's first rank in the first five results, counts equivalent URLs within those results and accepts the verified redirects encoded in the fixtures. Reading checks for a case-specific source phrase in the first 12,000 returned characters with whitespace and inline code formatting normalized. This measures availability of evidence for the selected fact. The JSONL output reports failures and call times separately. Hosted tools may use cached pages and underlying providers can overlap with Nue's.
+
+The 2026-12-07 Cloud run used the configured proxy and completed five cases for the four servers below. Exa totals come from the earlier complete run, before its anonymous quota was hit on a repeat. For Parallel, the two older URLs in its result lists were verified as redirects to the reference targets before counting the ranks.
+
+| Server | Target at rank 1 | Target in first 5 | Reading checks matched | Median search / read call |
+| --- | ---: | ---: | ---: | ---: |
+| Nue Full | 3/5 | 5/5 | 5/5 | 327 / 72 ms |
+| Exa | 5/5 | 5/5 | 5/5 | 285 / 147 ms |
+| Parallel | 5/5 | 5/5 | 5/5 | 543 / 549 ms |
+| Firecrawl | 4/5 | 4/5 | 4/5 | 203 / 184 ms |
+
+Tavily returned HTTP 401 at initialization. The optional reference Fetch server returned evidence for one case and timed out at 25 seconds on four. Firecrawl and Exa also returned anonymous quota errors in separate attempts. The timings include the MCP tool call and the network path for that run, with server startup excluded.
+
+On the Git reset query, Nue initially returned both the `.html` and extensionless forms of the same manual page. After the identity fix, the equivalent target occupied one of the five slots. Versioned manuals and distinct section anchors still have separate identities, with a deterministic regression test. The Python and MDN queries still placed the reference second, and the W3C result remained duplicated under the apex and `www` hostnames in this sample.
 
 ## What this PR measures
 
