@@ -168,6 +168,19 @@ Run `node scripts/compare-web-mcp.mjs --structured`. It requests the same strict
 Use `engine: "local"` on `nue_mcp_inspect_page` to fetch source text directly and extract top-level JSON fields, labeled values and simple two-cell field/value rows. It omits a scalar when the source supplies conflicting verified values and returns both alternatives with their quotes. The direct engine supports static text and comparisons with supplied `previousText`. PDF page parsing, content selectors and provider-managed change tracking require the hosted engine. The live suite tests literal JSON metadata; the regression fixtures cover HTML tables, escaped strings and contradictory values.
 
 
+### Repository-scoped developer sources
+
+Run `node scripts/compare-web-mcp.mjs --developer` for four public Requests repository tasks. These cover an exact issue, an exact merged PR, discovery of a merged PR by title, and evidence from a README. The target is the GitHub URL. The checker requires relevant source text in the returned passages or fetched page. Nue uses its developer tool. Exa and Parallel use their general web search and read tools with a repository-shaped site query, followed by a read only when the target appears in the first five. The Exa code-context tool and GitHub account-linked integrations are outside this run.
+
+| Workflow | Target and evidence hits | MCP calls per hit |
+| --- | ---: | ---: |
+| Nue developer tool | 4/4 | 1 |
+| Exa web search then read | 1/3 completed cases, one quota error | 2 |
+| Parallel web search then read | 1/4 | 2 |
+
+An explicit single-repository README request now reads the public GitHub README directly and checks that the returned URL stays inside the requested repository. Native issue and merged-PR responses select query passages from the issue or PR body, including beyond its initial preview. The regression fixtures verify literal excerpts, exclusion of unmerged PRs and partial results when a completed native lookup has no matching content and the hosted index cannot respond.
+
+
 ## What this PR measures
 
 Search and extraction vendors already bundle individual page reads, sitemaps and managed crawl. The change targets static public documentation where local execution is enough. The server contacts the requested site directly, traverses links in breadth-first order, bounds the pending queue and rejects scope-changing redirects before issuing a follow-up request. Browser-based servers remain the capability reference for interaction and rendered JavaScript. Search quality, provider latency, dynamic rendering, and researcher answer quality require separate comparative measurements on matched inputs.

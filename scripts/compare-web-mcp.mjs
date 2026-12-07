@@ -97,14 +97,33 @@ const structuredCases = [
   { id: 'npm-react-metadata', url: 'https://registry.npmjs.org/react/latest',
     expected: { name: 'react', license: 'MIT' } },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured'];
+const developerCases = [
+  { id: 'requests-issue-5902', type: 'issue',
+    query: 'psf/requests#5902 Spanish documentation translation links 404',
+    url: 'https://github.com/psf/requests/issues/5902',
+    evidence: /Spanish translation links.{0,120}404/iu },
+  { id: 'requests-pr-6876', type: 'pull_request',
+    query: 'psf/requests#6876 Requests netrc file search documentation',
+    url: 'https://github.com/psf/requests/pull/6876',
+    evidence: /where Requests search for.{0,20}\.netrc/iu },
+  { id: 'requests-merged-title', type: 'pull_request',
+    query: 'Add netrc file search information to authentication documentation',
+    url: 'https://github.com/psf/requests/pull/6876',
+    evidence: /where Requests search for.{0,20}\.netrc/iu },
+  { id: 'requests-readme', type: 'readme',
+    query: 'Which Python versions does the Requests README officially support?',
+    url: 'https://github.com/psf/requests/blob/main/README.md',
+    evidence: /Requests officially supports Python/iu },
+];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
 const crawl = selectedSuites[0] === '--crawl';
 const structured = selectedSuites[0] === '--structured';
+const developer = selectedSuites[0] === '--developer';
 const prioritizeLinks = !process.argv.includes('--without-query');
-const fixtures = structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+const fixtures = developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -288,6 +307,38 @@ async function measureCrawl(vendor, config, client, fixture) {
   }
 }
 
+async function measureDeveloper(vendor, config, client, fixture) {
+  let calls = 0;
+  const invoke = async (name, args) => {
+    calls++;
+    return payloadOf(await client.callTool({ name, arguments: args }, undefined, { timeout: 25000 }), vendor);
+  };
+  try {
+    let urls, body, source;
+    if (vendor === 'nue') {
+      const result = await invoke('nue_mcp_search_developer', {
+        query: fixture.query, repos: ['psf/requests'], types: [fixture.type], limit: 5,
+      });
+      urls = result.results.map(row => row.url);
+      const row = result.results.find(item => normalizeUrl(item.url) === normalizeUrl(fixture.url));
+      body = row?.passages?.join('\n');
+      source = result.searchStatus?.source ?? row?.match;
+    } else {
+      const [search, searchArgs] = config.search;
+      const [read, readArgs] = config.read;
+      const query = fixture.query + ' site:github.com/psf/requests';
+      urls = config.urls(await invoke(search, searchArgs({ ...fixture, query })));
+      const match = urls.slice(0, 5).find(url => URL.canParse(url) && normalizeUrl(url) === normalizeUrl(fixture.url));
+      if (match) body = config.text(await invoke(read, readArgs({ ...fixture, url: match })));
+    }
+    const rank = urls.slice(0, 5).findIndex(url => URL.canParse(url) && normalizeUrl(url) === normalizeUrl(fixture.url)) + 1;
+    return { status: urls.length ? 'ok' : 'empty', calls, rank: rank || null, source,
+      evidence: fixture.evidence.test((body ?? '').slice(0, 12000).replace(/\x60/gu, '').replace(/\s+/gu, ' ')) };
+  } catch (error) {
+    return { status: failure(error), calls };
+  }
+}
+
 async function measureStructured(vendor, client, fixture) {
   const keys = Object.keys(fixture.expected);
   const schema = {
@@ -339,7 +390,8 @@ async function measure(vendor, config, client, task, fixture) {
 }
 
 const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && arg !== '--without-query');
-const names = selected.length ? selected : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => name !== 'reference');
+const names = selected.length ? selected : developer ? ['nue', 'exa', 'parallel']
+  : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
 const proxy = process.env.NUE_COMPARE_PROXY === '1' ? new EnvHttpProxyAgent() : null;
@@ -379,12 +431,13 @@ async function run(vendor) {
   }
 
   try {
-    for (const task of structured ? ['structured'] : crawl ? ['crawl'] : longEvidence ? ['read'] : ['search', 'read']) {
-      if (task === 'structured' ? !['nue', 'firecrawl'].includes(vendor) :
+    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : longEvidence ? ['read'] : ['search', 'read']) {
+      if (task === 'developer' ? !config.search : task === 'structured' ? !['nue', 'firecrawl'].includes(vendor) :
           task === 'crawl' ? vendor === 'reference' : !config[task]) continue;
       for (const fixture of fixtures) {
         const start = performance.now();
-        const row = task === 'structured' ? await measureStructured(vendor, client, fixture) :
+        const row = task === 'developer' ? await measureDeveloper(vendor, config, client, fixture)
+          : task === 'structured' ? await measureStructured(vendor, client, fixture) :
           task === 'crawl' ? await measureCrawl(vendor, config, client, fixture)
           : await measure(vendor, config, client, task, fixture);
         const elapsedMs = Math.round(performance.now() - start);
