@@ -85,6 +85,13 @@ An 11-case before-and-after check shared upstream responses between the previous
 
 The additional competitor calls covered all six search cases on Parallel and Firecrawl. Parallel put all six references first after documented URL aliases were counted. Firecrawl put five references first. Exa completed four search cases before a quota response, with three first-place hits. These sample runs cover documentation tasks and have different anonymous quota conditions.
 
+### Official command references during search outages
+
+An explicit unversioned Git or npm command documentation query can make one direct reference read when the normal search providers produce no matching URL. The fallback checks publisher, path, title and page content. It respects the remaining search deadline, spends at most 2.2 seconds and reports the direct read alongside provider attempts. It applies to automatic search without explicit provider, domain, date or edition constraints. The npm lookup uses the v12 documentation branch.
+
+In a repeat of the six additional MCP cases, all six targets ranked first and all six reading checks matched. In a separate fault-injection check, the search providers returned simulated HTTP 429 responses while the Git and npm publishers remained live. Nue returned the official Git rebase and npm ci manual URLs first. The first request recorded four rate limits. The second used the direct reference with all four search providers still in cooldown. The automated fixtures cover total and partial provider failures, skipping the fallback when an exact result exists, and blocking a redirect that changes the requested command.
+
+
 ## What this PR measures
 
 Search and extraction vendors already bundle individual page reads, sitemaps and managed crawl. The change targets static public documentation where local execution is enough. The server contacts the requested site directly, traverses links in breadth-first order, bounds the pending queue and rejects scope-changing redirects before issuing a follow-up request. Browser-based servers remain the capability reference for interaction and rendered JavaScript. Search quality, provider latency, dynamic rendering, and researcher answer quality require separate comparative measurements on matched inputs.
