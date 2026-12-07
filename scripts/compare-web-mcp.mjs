@@ -64,11 +64,30 @@ const multilingualCases = [
     url: 'https://www.rfc-editor.org/rfc/rfc20.txt',
     evidence: /ASCII FORMAT FOR NETWORK INTERCHANGE/iu },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual'];
+const longEvidenceCases = [
+  { id: 'node-watch-output', query: 'What does --watch-preserve-output do to clearing the console when watch mode restarts?',
+    url: 'https://nodejs.org/api/cli.html#--watch-preserve-output',
+    evidence: /disable the clearing of the console/iu },
+  { id: 'python-memoryview-hex', query: 'How many hexadecimal digits does memoryview.hex return for each byte?',
+    url: 'https://docs.python.org/3/builtins/stdtypes.html#memoryview.hex',
+    evidence: /two hexadecimal digits.{0,80}(?:each|every) byte/iu },
+  { id: 'sqlite-schema-version', query: 'When does SQLite automatically increment the schema_version pragma?',
+    url: 'https://www.sqlite.org/pragma.html#pragma_schema_version',
+    evidence: /automatically increments the schema-version whenever the schema changes/iu },
+  { id: 'rfc-421', query: 'What does HTTP 421 indicate about the authoritative response for the target URI?',
+    url: 'https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.20',
+    evidence: /unable or unwilling to produce an authoritative response/iu },
+  { id: 'mdn-array-copy', query: 'Do copying methods on Array copy property values shallowly?',
+    url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array#copying_methods_and_mutating_methods',
+    evidence: /the copy always happens shallowly/iu },
+];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
-const fixtures = selectedSuites[0] === '--additional-cases' ? additionalCases :
+const longEvidence = selectedSuites[0] === '--long-evidence';
+const fixtures = longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
+const contentBudget = longEvidence ? 2400 : 12000;
 
 const searchObjective = 'Find the official documentation that best matches the search query.';
 const readObjective = 'Read the public documentation at the supplied URL.';
@@ -76,28 +95,32 @@ const exaPattern = /^URL: (https?:\/\/\S+)/gmu;
 const vendors = {
   nue: {
     search: ['nue_mcp_search', c => ({ query: c.query, limit: 5 })],
-    read: ['nue_mcp_fetch', c => ({ url: c.url, maxChars: 12000 })],
+    read: longEvidence
+      ? ['nue_mcp_read_pages', c => ({ urls: [c.url], query: c.query, maxOutputChars: contentBudget })]
+      : ['nue_mcp_fetch', c => ({ url: c.url, maxChars: contentBudget })],
     urls: payload => payload.results.map(result => result.url),
-    text: payload => payload.text,
+    text: payload => longEvidence
+      ? payload.results?.[0]?.passages?.map(passage => passage.text).join('\n')
+      : payload.text,
   },
   exa: {
     endpoint: 'https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa',
     search: ['web_search_exa', c => ({ query: c.query, numResults: 5, objective: searchObjective })],
-    read: ['web_fetch_exa', c => ({ urls: [c.url], maxCharacters: 12000 })],
+    read: ['web_fetch_exa', c => ({ urls: [c.url], maxCharacters: contentBudget })],
     urls: payload => [...payload.matchAll(exaPattern)].map(match => match[1]),
     text: payload => payload,
   },
   parallel: {
     endpoint: 'https://mcp.parallel.ai/mcp',
     search: ['web_search', c => ({ search_queries: [c.query], objective: searchObjective })],
-    read: ['web_fetch', c => ({ urls: [c.url], objective: readObjective, full_content: true })],
+    read: ['web_fetch', c => ({ urls: [c.url], objective: longEvidence ? c.query : readObjective, full_content: !longEvidence })],
     urls: payload => payload.results.map(result => result.url),
     text: payload => payload.results.map(row => row.full_content ?? row.excerpts?.join('\n')).join('\n'),
   },
   firecrawl: {
     endpoint: 'https://mcp.firecrawl.dev/v2/mcp',
     search: ['firecrawl_search', c => ({ query: c.query, objective: searchObjective, limit: 5 })],
-    read: ['firecrawl_scrape', c => ({ url: c.url, objective: readObjective, formats: ['markdown'] })],
+    read: ['firecrawl_scrape', c => ({ url: c.url, objective: longEvidence ? c.query : readObjective, formats: ['markdown'] })],
     urls: payload => (payload.web ?? payload.data?.web).map(result => result.url),
     text: payload => payload.markdown ?? payload.data?.markdown,
   },
@@ -109,7 +132,7 @@ const vendors = {
     text: payload => payload.results.map(result => result.raw_content).join('\n'),
   },
   reference: {
-    read: ['fetch', c => ({ url: c.url, max_length: 12000 })],
+    read: ['fetch', c => ({ url: c.url, max_length: contentBudget })],
     text: payload => payload,
   },
 };
@@ -178,9 +201,10 @@ async function measure(vendor, config, client, task, fixture) {
         targetOccurrences: ranked.filter(url => normalizeUrl(url) === normalizeUrl(fixture.url)).length,
         results: ranked };
     }
-    const body = config.text(payload)?.slice(0, 12000).replace(/`/gu, '').replace(/\s+/gu, ' ').trim() ?? '';
+    const body = config.text(payload)?.slice(0, contentBudget).replace(/\[([^\]\n]*)\]\(https?:\/\/[^)\n]+\)/gu, '$1').replace(/`/gu, '').replace(/\s+/gu, ' ').trim() ?? '';
     return { status: body ? 'ok' : 'empty', evidence: fixture.evidence.test(body), chars: body.length,
-      ...(vendor === 'nue' ? { reader: payload.metadata?.extractor } : {}) };
+      ...(vendor === 'nue' ? { reader: longEvidence ? payload.results?.[0]?.reader : payload.metadata?.extractor } : {}),
+      ...(vendor === 'nue' && longEvidence ? { scope: payload.results?.[0]?.passageScope } : {}) };
   } catch (error) {
     return { status: failure(error), ...(typeof error.code === 'number' ? { code: error.code } : {}) };
   }
@@ -227,7 +251,7 @@ async function run(vendor) {
   }
 
   try {
-    for (const task of ['search', 'read']) {
+    for (const task of longEvidence ? ['read'] : ['search', 'read']) {
       if (!config[task]) continue;
       for (const fixture of fixtures) {
         const start = performance.now();

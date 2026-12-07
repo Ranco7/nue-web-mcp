@@ -107,6 +107,21 @@ Run `node scripts/compare-web-mcp.mjs --multilingual nue exa parallel firecrawl`
 Exa's fifth read received a quota response. The sixth was skipped. On the French MDN query, the reference moved from second to first. The Chinese CSS result and the RFC result each occupied one top-five slot after merging their observed URL equivalents. The UNESCO listing remained second behind another official Taj Mahal source. These are live runs with independently acquired results. The regression fixtures also check the ranking and alias decisions with fixed inputs.
 
 
+### Evidence in long pages
+
+Run `node scripts/compare-web-mcp.mjs --long-evidence nue exa parallel firecrawl` to read five public URLs with fragments. The check gives each tool one call and examines at most 2,400 characters of its returned text. Nue uses its query-focused batch reader with one URL, Parallel and Firecrawl receive the question as the read objective, and Exa uses its URL fetch tool. The checker removes Markdown link wrappers and normalizes whitespace after applying the character limit. The comparison measures these MCP workflows at a small output budget. A client that retrieves the full page and searches it locally uses a different budget and workflow.
+
+| Reader | Expected evidence found | Availability |
+| --- | ---: | --- |
+| Nue before the fragment change | 4/5 | Five responses |
+| Nue after the fragment change | 5/5 | Five responses |
+| Parallel | 1/5 | Five responses |
+| Exa | 0/3 | Three responses, then HTTP 429 |
+| Firecrawl | — | Anonymous quota error on first call |
+
+The SQLite schema version case improved from a miss to a hit. All five Nue replies now carry fragment scopes at this budget. The underlying offsets include 150,034 for the Node CLI flag and 506,421 for the RFC 9110 section in this run. The regression tests construct HTML beyond 200,000 UTF-16 code units and check that returned quotes are literal slices of the extracted page for ordinary heading IDs, linked headings, qualified Sphinx definitions and legacy named anchors. They also check that the fragment bounds survive response compaction.
+
+
 ## What this PR measures
 
 Search and extraction vendors already bundle individual page reads, sitemaps and managed crawl. The change targets static public documentation where local execution is enough. The server contacts the requested site directly, traverses links in breadth-first order, bounds the pending queue and rejects scope-changing redirects before issuing a follow-up request. Browser-based servers remain the capability reference for interaction and rendered JavaScript. Search quality, provider latency, dynamic rendering, and researcher answer quality require separate comparative measurements on matched inputs.
