@@ -81,11 +81,21 @@ const longEvidenceCases = [
     url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array#copying_methods_and_mutating_methods',
     evidence: /the copy always happens shallowly/iu },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence'];
+const crawlCases = [
+  { id: 'mdn-http-cookies', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP',
+    query: 'HTTP cookies', target: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies' },
+  { id: 'github-repository-practices', url: 'https://docs.github.com/en/repositories',
+    query: 'best practices repositories', target: 'https://docs.github.com/en/repositories/creating-and-managing-repositories/best-practices-for-repositories' },
+  { id: 'w3c-alt-decision-tree', url: 'https://www.w3.org/WAI/tutorials/images/',
+    query: 'decision tree', target: 'https://www.w3.org/WAI/tutorials/images/decision-tree/' },
+];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
-const fixtures = longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+const crawl = selectedSuites[0] === '--crawl';
+const prioritizeLinks = !process.argv.includes('--without-query');
+const fixtures = crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -189,6 +199,86 @@ function failure(error) {
   return 'protocol_or_network_error';
 }
 
+function exaPages(payload) {
+  const headers = [...payload.matchAll(/^(?:# +|Title: *)[^\n]+\r?\nURL(?: Source)?:[ \t]*(https?:\/\/\S+)[^\n]*/gmu)];
+  return headers.map((header, index) => ({
+    url: header[1],
+    text: payload.slice(header.index + header[0].length, headers[index + 1]?.index),
+  }));
+}
+
+async function measureCrawl(vendor, config, client, fixture) {
+  const seed = new URL(fixture.url);
+  const prefix = seed.pathname.endsWith('/') ? seed.pathname.slice(0, -1) : seed.pathname;
+  const inScope = raw => {
+    if (!URL.canParse(raw)) return false;
+    const url = new URL(raw);
+    return url.origin === seed.origin &&
+      (url.pathname === prefix || url.pathname.startsWith(prefix + '/'));
+  };
+  let calls = 0;
+  const rows = [];
+  let attempted, stopReason;
+  const batchRead = ['exa', 'parallel', 'tavily'].includes(vendor);
+  const strategy = vendor === 'nue' ? (prioritizeLinks ? 'query-guided crawl' : 'document-order crawl')
+    : batchRead ? 'site search and batch read' : 'site search and individual reads';
+  const invoke = async (name, args) => {
+    calls++;
+    return payloadOf(await client.callTool({ name, arguments: args }, undefined, { timeout: 35000 }), vendor);
+  };
+  try {
+    if (vendor === 'nue') {
+      const result = await invoke('nue_mcp_crawl_site', {
+        url: fixture.url, pathPrefix: prefix, engine: 'local', limit: 3, depth: 1, maxChars: 500,
+        ...(prioritizeLinks ? { query: fixture.query } : {}),
+      });
+      attempted = result.attempted;
+      stopReason = result.stopReason;
+      for (const row of result.results)
+        rows.push({ url: row.finalUrl ?? row.url, readable: row.text?.trim().length >= 80 });
+    } else {
+      const [search, searchArgs] = config.search;
+      const [read, readArgs] = config.read;
+      const query = fixture.query + ' site:' + seed.hostname + prefix;
+      const candidateUrls = config.urls(await invoke(search, searchArgs({ ...fixture, query })));
+      const targets = [...new Map(candidateUrls.filter(inScope).map(url => [normalizeUrl(url), url])).values()].slice(0, 3);
+      attempted = 0;
+      if (targets.length && batchRead) {
+        attempted = targets.length;
+        const payload = await invoke(read, { ...readArgs({ ...fixture, url: targets[0] }), urls: targets });
+        const pages = vendor === 'exa' ? exaPages(payload) : (payload.results ?? []).map(row => ({
+          url: row.url,
+          text: row.full_content ?? row.raw_content ?? row.excerpts?.join('\n') ?? '',
+        }));
+        for (const url of targets) {
+          const page = pages.find(row => inScope(row.url) && normalizeUrl(row.url) === normalizeUrl(url));
+          rows.push({ url: page?.url ?? url, readable: (page?.text?.trim().length ?? 0) >= 80 });
+        }
+      } else for (const url of targets) {
+        attempted++;
+        try {
+          const page = await invoke(read, readArgs({ ...fixture, url }));
+          const finalUrl = page.metadata?.url ?? page.data?.metadata?.url ?? url;
+          rows.push({ url: finalUrl, readable: inScope(finalUrl) && (config.text(page)?.trim().length ?? 0) >= 80 });
+        } catch (error) {
+          const status = failure(error);
+          if (['rate_limited', 'authentication_required'].includes(status)) throw error;
+          rows.push({ url, readable: false, status });
+        }
+      }
+    }
+    return {
+      status: rows.length ? 'ok' : 'empty',
+      strategy,
+      calls, attempted, stopReason,
+      targetRead: rows.some(row => row.readable && normalizeUrl(row.url) === normalizeUrl(fixture.target)),
+      rows,
+    };
+  } catch (error) {
+    return { status: failure(error), strategy, calls, attempted, rows };
+  }
+}
+
 async function measure(vendor, config, client, task, fixture) {
   const [name, args] = config[task];
   try {
@@ -210,7 +300,7 @@ async function measure(vendor, config, client, task, fixture) {
   }
 }
 
-const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg));
+const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && arg !== '--without-query');
 const names = selected.length ? selected : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
@@ -251,11 +341,12 @@ async function run(vendor) {
   }
 
   try {
-    for (const task of longEvidence ? ['read'] : ['search', 'read']) {
-      if (!config[task]) continue;
+    for (const task of crawl ? ['crawl'] : longEvidence ? ['read'] : ['search', 'read']) {
+      if (task === 'crawl' ? vendor === 'reference' : !config[task]) continue;
       for (const fixture of fixtures) {
         const start = performance.now();
-        const row = await measure(vendor, config, client, task, fixture);
+        const row = task === 'crawl' ? await measureCrawl(vendor, config, client, fixture)
+          : await measure(vendor, config, client, task, fixture);
         const elapsedMs = Math.round(performance.now() - start);
         console.log(JSON.stringify({ vendor, task, case: fixture.id, elapsedMs, ...row }));
         if (['rate_limited', 'authentication_required'].includes(row.status)) break;

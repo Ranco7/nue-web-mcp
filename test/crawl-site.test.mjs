@@ -101,3 +101,30 @@ test('configured crawls preserve the Firecrawl default and accept a local overri
   assert.equal((await crawl({ engine: 'local' })).results[0].text, 'Local fixture.');
   assert.deepEqual(requests, [hosted, seed]);
 });
+
+test('a query prioritizes relevant paths without jumping a depth or extending the page budget', async (t) => {
+  const requests = [];
+  const generic = origin + '/docs/about';
+  const topic = origin + '/docs/http-cookies';
+  const deeper = origin + '/docs/http-cookies-policy';
+  const fallback = origin + '/docs/about/team';
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url);
+    if (url === seed) return html('<main><a href="' + generic + '">About</a><a href="' + topic + '">Cookies</a></main>');
+    if (url === topic) return html('<main><p>' + 'HTTP cookies store state. '.repeat(90) + '</p><a href="' + deeper + '">Policy</a></main>');
+    if (url === generic) return html('<main><p>About these docs.</p><a href="' + fallback + '">Team</a></main>');
+    return html('<main><p>Further reading.</p></main>');
+  });
+  const crawl = await connect(t, '');
+  const result = await crawl({ query: 'HTTP cookies policy', depth: 2, limit: 4 });
+  assert.deepEqual(requests, [seed, topic, generic, deeper]);
+  assert.deepEqual(result.results.map(row => row.depth), [0, 1, 1, 2]);
+  assert.equal(result.attempted, 4);
+  assert.equal(result.remaining, 1);
+  assert.equal(result.stopReason, 'page_limit');
+  const preview = await crawl({ query: 'HTTP cookies policy', depth: 2, limit: 4, maxOutputChars: 1000 });
+  assert.ok(preview.continuation);
+  assert.equal(preview.attempted, 4);
+  assert.equal(preview.remaining, 1);
+  assert.equal(preview.stopReason, 'page_limit');
+});

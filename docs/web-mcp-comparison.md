@@ -146,6 +146,24 @@ Run `npm ci` and `node --test test/crawl-site.test.mjs`. The fixture exercises t
 
 Page attempts count candidate URLs. Redirect hops can add HTTP requests, and different aliases can lead to the same final URL. Duplicate final URLs appear once in results. `remaining` counts discovered pages that could still be processed within the depth limit. `discoveryTruncated` signals that the pending queue reached its cap. The path prefix matches a path or its descendants, so `/docs` includes `/docs/setup` and excludes `/docsets`.
 
+## Site discovery and reading
+
+Run `node scripts/compare-web-mcp.mjs --crawl nue exa parallel firecrawl tavily`. The tests ask for one known readable target each under MDN HTTP, GitHub repository docs and W3C image tutorials. Nue visits the seed and at most two more pages at depth one. The optional query ranks discovered URL paths within a depth. `--crawl --without-query nue` repeats the same workflow in document order. Every returned target was checked against the expected URL and a minimum of 80 extracted characters.
+
+Exa and Parallel use one scoped search followed by one batch read of up to three in-scope URLs. Indexed search can jump directly to pages that a link traversal would need more depth to reach, and it does not read the seed automatically. This measures both workflows on shared target pages. The anonymous Firecrawl tool list exposed Search, Scrape and Parse. Its search hit the anonymous quota before it could run the search-and-read workflow. Tavily returned HTTP 401 at initialization.
+
+| Workflow | Readable targets | MCP tool calls per completed case | Median completed case |
+| --- | ---: | ---: | ---: |
+| Nue document-order crawl | 2/3 | 1 | 230 ms |
+| Nue query-guided crawl | 3/3 | 1 | 183 ms |
+| Parallel scoped search and batch read | 3/3 | 2 | 1,311 ms |
+| Exa scoped search and batch read | 1/1, one attempt rate limited | 2 | 571 ms |
+| Firecrawl anonymous | —, first attempt rate limited | — | — |
+| Tavily anonymous | —, initialization required authorization | — | — |
+
+The W3C target was the new hit. Query guidance moved the Decision Tree ahead of generic links at the same depth. Nue also reports candidate page attempts and the stop reason, including in compact replies. The timings describe one Cloud run through its configured proxy.
+
+
 ## Public-site smoke check
 
 Run the following after installation. The check uses the normal direct reader by default. On a network that requires a managed HTTP proxy, opt in to its existing environment configuration with `NUE_SMOKE_PROXY=1`. This setting is for the command below.
