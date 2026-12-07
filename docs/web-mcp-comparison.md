@@ -48,7 +48,7 @@ Run `node scripts/compare-web-mcp.mjs` from a checkout after `npm ci`. It runs t
 
 Search scores the reference URL's first rank in the first five results, counts equivalent URLs within those results and accepts the verified redirects encoded in the fixtures. Reading checks for a case-specific source phrase in the first 12,000 returned characters with whitespace and inline code formatting normalized. This measures availability of evidence for the selected fact. The JSONL output reports failures and call times separately. Hosted tools may use cached pages and underlying providers can overlap with Nue's.
 
-The 2026-12-07 Cloud run used the configured proxy and completed five cases for the four servers below. Exa totals come from the earlier complete run, before its anonymous quota was hit on a repeat. For Parallel, the two older URLs in its result lists were verified as redirects to the reference targets before counting the ranks.
+The first 2026-12-07 Cloud run used the configured proxy and completed five cases for the four servers below. Exa totals come from the earlier complete run, before its anonymous quota was hit on a repeat. For Parallel, the two older URLs in its result lists were verified as redirects to the reference targets before counting the ranks.
 
 | Server | Target at rank 1 | Target in first 5 | Reading checks matched | Median search / read call |
 | --- | ---: | ---: | ---: | ---: |
@@ -59,7 +59,31 @@ The 2026-12-07 Cloud run used the configured proxy and completed five cases for 
 
 Tavily returned HTTP 401 at initialization. The optional reference Fetch server returned evidence for one case and timed out at 25 seconds on four. Firecrawl and Exa also returned anonymous quota errors in separate attempts. The timings include the MCP tool call and the network path for that run, with server startup excluded.
 
-On the Git reset query, Nue initially returned both the `.html` and extensionless forms of the same manual page. After the identity fix, the equivalent target occupied one of the five slots. Versioned manuals and distinct section anchors still have separate identities, with a deterministic regression test. The Python and MDN queries still placed the reference second, and the W3C result remained duplicated under the apex and `www` hostnames in this sample.
+On the Git reset query, Nue initially returned both the `.html` and extensionless forms of the same manual page. After the identity fix, the equivalent target occupied one of the five slots. Versioned manuals and distinct section anchors still have separate identities, with a deterministic regression test. That run placed the Python and MDN references second and showed a duplicate W3C result under the apex and `www` hostnames.
+
+### Documentation ranking follow-up
+
+The ranking change gives a bounded preference to exact reference pages on explicit documentation queries. It can offset one provider vote. The existing locale and source constraints still apply. MDN's previous English HTTP status paths and the WAI apex and `www` routes now share result identities with their observed equivalents. Different locale, version, query and anchor targets remain separate.
+
+Use `node scripts/compare-web-mcp.mjs --additional-cases nue` for the six additional cases. The repeat of the original five MCP cases placed all five target sources first and matched all five reading checks. The six additional live cases matched all reading checks and placed four target sources first. The Git rebase and npm ci targets fell outside the top five during a period of anonymous provider throttling.
+
+An 11-case before-and-after check shared upstream responses between the previous PR revision (`9fac450`) and the new ranker. This held acquisition constant even when providers throttled requests. On these inputs, first-place hits went from 5 to 9, and top-five hits stayed at 9. Four target pages moved from second to first. The two absent targets remained absent under both rankers.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| Python tomllib | 2 | 1 |
+| MDN HTTP 429 | 2 | 1 |
+| Git reset | 1 | 1 |
+| GitHub fork | 1 | 1 |
+| W3C alt text | 1 | 1 |
+| Python contextvars | 1 | 1 |
+| MDN HTTP 503 | 2 | 1 |
+| MDN HTTP 401 | 2 | 1 |
+| SQLite window functions | 1 | 1 |
+| Git rebase | Outside top five | Outside top five |
+| npm ci | Outside top five | Outside top five |
+
+The additional competitor calls covered all six search cases on Parallel and Firecrawl. Parallel put all six references first after documented URL aliases were counted. Firecrawl put five references first. Exa completed four search cases before a quota response, with three first-place hits. These sample runs cover documentation tasks and have different anonymous quota conditions.
 
 ## What this PR measures
 

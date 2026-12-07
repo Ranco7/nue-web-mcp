@@ -24,6 +24,28 @@ const cases = [
     evidence: /(?:empty alt attribute|empty alt text)/iu },
 ];
 
+const additionalCases = [
+  { id: 'python-contextvars', query: 'Python contextvars ContextVar default documentation',
+    url: 'https://docs.python.org/3/library/contextvars.html',
+    evidence: /lookupError/iu },
+  { id: 'mdn-503', query: 'MDN HTTP 503 Service Unavailable Retry-After',
+    url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503',
+    evidence: /retry-after/iu },
+  { id: 'mdn-401', query: 'HTTP 401 Unauthorized WWW-Authenticate MDN',
+    url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/401',
+    evidence: /www-authenticate/iu },
+  { id: 'sqlite-window', query: 'SQLite window functions documentation OVER clause',
+    url: 'https://sqlite.org/windowfunctions.html',
+    evidence: /partition by/iu },
+  { id: 'git-rebase', query: 'Git rebase official documentation interactive',
+    url: 'https://git-scm.com/docs/git-rebase',
+    evidence: /interactive/iu },
+  { id: 'npm-ci', query: 'npm ci lockfile documentation',
+    url: 'https://docs.npmjs.com/cli/v11/commands/npm-ci',
+    evidence: /package-lock\.json/iu },
+];
+const useAdditionalCases = process.argv.includes('--additional-cases');
+
 const searchObjective = 'Find the official documentation that best matches the search query.';
 const readObjective = 'Read the public documentation at the supplied URL.';
 const exaPattern = /^URL: (https?:\/\/\S+)/gmu;
@@ -81,7 +103,10 @@ function normalizeUrl(raw) {
   let path = url.pathname.replace(/\/{2,}/gu, '/').replace(/\/$/u, '');
   const host = url.hostname.replace(/^www\./u, '');
   if (host === 'docs.python.org') path = path.replace(/^\/3\.\d{1,2}\/library\//u, '/3/library/');
-  if (host === 'git-scm.com' && path === '/docs/git-reset.html') path = '/docs/git-reset';
+  if (host === 'git-scm.com') path = path.replace(/^(\/docs\/git-(?:reset|rebase))\.html$/u, '$1');
+  if (host === 'docs.npmjs.com') path = path.replace(/^\/cli\/(?:v\d+\/)?commands\/npm-ci$/u, '/cli/v11/commands/npm-ci');
+  if (host === 'developer.mozilla.org')
+    path = path.replace(/^\/en-US\/docs\/Web\/HTTP\/Status\/(401|429|503)$/u, '/en-US/docs/Web/HTTP/Reference/Status/$1');
   const key = host + path;
   return verifiedAliases.get(key) ?? key;
 }
@@ -130,7 +155,7 @@ async function measure(vendor, config, client, task, fixture) {
   }
 }
 
-const selected = process.argv.slice(2);
+const selected = process.argv.slice(2).filter(arg => arg !== '--additional-cases');
 const names = selected.length ? selected : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
@@ -173,7 +198,7 @@ async function run(vendor) {
   try {
     for (const task of ['search', 'read']) {
       if (!config[task]) continue;
-      for (const fixture of cases) {
+      for (const fixture of useAdditionalCases ? additionalCases : cases) {
         const start = performance.now();
         const row = await measure(vendor, config, client, task, fixture);
         const elapsedMs = Math.round(performance.now() - start);
