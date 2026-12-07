@@ -23,7 +23,8 @@
     "README.md",
     "LICENSE",
     "README.en.md",
-    "docs/web-mcp-comparison.md"
+    "docs/web-mcp-comparison.md",
+    "docs/web-mcp-registry-inventory.tsv"
   ],
   "engines": {
     "node": ">=20"

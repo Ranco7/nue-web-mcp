@@ -2,7 +2,7 @@
 
 Snapshot: 2026-12-07. This is a public discovery sample. It covers separately maintained MCP servers whose primary workflow is public web search, site discovery, reading, extraction, research or browser interaction. API-only services and directory mirrors are excluded. Search results came from Exa across general search, research, keyless and regional search, fetch, site extraction and browser automation. The [MCP Registry](https://registry.modelcontextprotocol.io/) and [Awesome MCP Servers search index](https://github.com/TensorBlock/awesome-mcp-servers/blob/main/docs/search.md) surface additional implementations. Unlisted servers and changes after the snapshot can affect coverage.
 
-A separate Registry API pass queried `/v0.1/servers` for `web-search`, `web-fetch`, `web-scrap`, `web-research`, `browser`, `crawl` and `searxng`, followed every cursor, filtered out older versions and deduplicated by server name. It returned 310 candidate names, including false positives from general browser and crawler searches. The matrix includes 32 alternatives identified through this pass and the first-party source review. The candidate count is discovery coverage.
+The [Registry discovery inventory](web-mcp-registry-inventory.tsv) contains 420 candidate names from a paginated sweep of 16 terms. Run `node scripts/discover-web-mcp.mjs` for the per-term counts, candidate metadata and repositories, or add `--tsv` to reproduce the inventory format. The script requests the latest version, follows every cursor and deduplicates by server name. Browser automation, SEO, domain-specific tools and wrapper registrations overlap with those results. The comparison matrix below covers 56 alternatives using public first-party documentation or publisher-maintained Registry descriptions.
 
 The matrix records capabilities exposed by each MCP offering according to linked first-party material. It does not score output quality, latency or reliability. Credentials and plan requirements vary by operation and deployment. Keyless hosted access still routes requests through the hosted provider.
 
@@ -41,6 +41,31 @@ The matrix records capabilities exposed by each MCP offering according to linked
 | bumbaRasch SearXNG MCP | Self-hosted metasearch, citation references, deep search and crawling. | [SearXNG registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.bumbaRasch%2Fsearxng-mcp-server/versions/latest) |
 | Laptime | Search with result snippets and dates, Markdown page reads and a crawler. | [Laptime registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.laptimehq%2Fweb-search-mcp/versions/latest) |
 | Pipeworx Web Fetch | Live reads of individual public URLs. | [Pipeworx registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.pipeworx-io%2Fweb-fetch/versions/latest) |
+| SerpApi | Search Google, Bing and other engines with geographic controls and JSON or Markdown output. | [SerpApi MCP](https://serpapi.com/integrations/mcp) |
+| SearchApi.io | Search multiple public engines and verticals through its SERP API. | [SearchApi MCP](https://www.searchapi.io/integrations/mcp) |
+| Oxylabs Web API | Live search, single and batch scraping, schema-guided extraction, rendering jobs and paged results. | [Oxylabs MCP](https://developers.oxylabs.io/ai-workflows/mcp) |
+| ZenRows | Page scraping, structured extraction, batch and crawl jobs, and usage information. | [ZenRows tool reference](https://docs.zenrows.com/mcp/tool-reference) |
+| ScrapingBee | Page scraping and search through its hosted API. | [ScrapingBee MCP](https://github.com/scrapingbee/mcp-server) |
+| ScrapeGraph | Scraping, schema-driven extraction, search and stoppable or resumable crawl jobs. | [ScrapeGraph MCP](https://github.com/scrapegraphai/scrapegraph-mcp) |
+| open-WebSearch | Multi-engine search and content fetching with a locally run MCP server. | [open-WebSearch](https://github.com/Aas-ee/open-WebSearch/) |
+| WebSearch Forge | Unified search, search with page reads, deep research and bounded website crawling. | [WebSearch Forge MCP](https://github.com/iuiu-py/websearch-forge-mcp) |
+| Anchor Browser | Browser interaction and tools for workflows scoped to a site. | [Anchor Browser MCP](https://docs.anchorbrowser.io/advanced/mcp) |
+| BrowserOS | MCP tools for a locally installed browser and its active tabs. | [BrowserOS MCP](https://www.browseros.com/mcp/) |
+| Hyperbrowser | Hosted page scraping, site crawling and browser-based tasks. | [Hyperbrowser MCP](https://www.hyperbrowser.ai/docs/mcp/overview) |
+| BrowserCat | Browser-driven page navigation, screenshots and extraction. | [BrowserCat MCP](https://github.com/browsercat/browsercat-mcp-server) |
+| Deepcrawl | Local scraping, cloning, website crawling and site mapping. | [Deepcrawl](https://github.com/Soflutionltd/deepcrawl) |
+| Crawlberg | Local website crawling, mapping and HTML-to-Markdown extraction with CLI and MCP entry points. | [Crawlberg](https://github.com/xberg-io/crawlberg) |
+| CrawlEyes | Search, page extraction, sitemap discovery and research with optional reranking. | [CrawlEyes](https://github.com/waiky-github/CrawlEyes) |
+| unbrowser | Stateful headless web runtime with navigation, element queries and extraction. | [unbrowser](https://github.com/protostatis/unbrowser) |
+| WebCrawlerAPI | Public URL to Markdown over a hosted MCP server with OAuth. | [WebCrawlerAPI MCP](https://github.com/WebCrawlerAPI/mcp-server) |
+| CloudBrowser | Remote Chrome sessions with navigation, page reads, interaction and screenshots. | [CloudBrowser MCP](https://github.com/CloudBrowser-AI/cloudbrowser-mcp) |
+| Mamba Site Crawler | Crawl multiple seeds and extract links, lists and HTML tables with depth and page limits. | [Site Crawler MCP](https://github.com/mambalabsdev/mcp-site-crawler-links-tables) |
+| daidaiJ WebSearch MCP | Keyless multi-engine web and academic search, guarded fetch and PDF parsing. | [WebSearch MCP](https://github.com/daidaiJ/websearch-mcpserver) |
+| Pipeworx Jina Reader | Wraps Jina search and page-to-Markdown reading. | [Jina Reader registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.pipeworx-io%2Fjina-reader/versions/latest) |
+| OpenSERP | Multi-engine search with original ranks and public page extraction. | [OpenSERP registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/org.openserp%2Fmcp/versions/latest) |
+| SERPdive | Web search that returns answer-ready page content. | [SERPdive registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/com.serpdive%2Fserpdive-mcp/versions/latest) |
+| Strale Web Page Reader | Page reads in Markdown or text with links, metadata or requested fields. | [Strale registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.strale-io%2Fweb-reader/versions/latest) |
+
 
 ## Live search and reading comparison
 
@@ -184,6 +209,10 @@ A copy of the `npm pack` tarball installed successfully in a clean temporary dir
 
 The Worker now rejects unsupported protocol versions on subsequent HTTP requests while continuing to negotiate initialization. Invalid JSON-RPC identifiers return HTTP 400. The HTTP entry point forwards a caller-supplied research directory and attaches its disconnect signal to the web request. Against the previous PR revision (`0ffcdd8`), the unsupported-version and checkpoint-location tests failed.
 
+
+The catalog expansion also identified keyless local crawler Deepcrawl. Its pinned 1.2.0 stdio package initialized and exposed native crawl and map tools. Its direct crawl of the W3C image tutorials returned zero pages and a seed error in the Cloud executor, which also blocked direct connections from Nue's default dispatcher. The earlier Nue and hosted competitor timings used the configured proxy. The direct connectivity probe supplies no comparable target-coverage score for Deepcrawl.
+
+Local site mapping now supports gzip sitemap indexes and child sitemaps. Regression fixtures cover nested gzip, the decompressed-byte limit, and rejection of a cross-origin sitemap redirect before fetching its destination.
 
 ## Public-site smoke check
 
