@@ -111,3 +111,52 @@ test('HTTP research uses the checkpoint directory supplied by the caller', async
   }
   assert.fail('Research did not settle');
 });
+
+test('Full and Lite publish only follow-ups clients can actually call', async t => {
+  const url = 'https://docs.example.org/audit';
+  const surface = new Map();
+  let body = 'published text\n'.repeat(16000).trim();
+  const fetchDefault = globalThis.fetch;
+  const sections='## Staging\n```json\n{"replicas":2}\n```\n\n## Production\n```json\n{"replicas":5}\n```';
+  t.mock.method(globalThis, 'fetch', (u, init) => String(u) === url+'/sections'
+    ? Promise.resolve(new Response(sections,{headers:{'content-type':'text/markdown'}}))
+    : String(u) === url
+    ? Promise.resolve(new Response(body, {headers:{'content-type':'text/plain'}}))
+    : fetchDefault(u, init));
+  for (const toolset of ['full','lite']) {
+    const connected = client();
+    t.after(() => connected.close());
+    await connected.connect(new StreamableHTTPClientTransport(new URL(workerUrl), {
+      requestInit: {headers}, fetch: (input, init) => worker.fetch(new Request(input, init), {...workerEnv, NUE_TOOLSET:toolset}),
+    }));
+    const {tools} = await connected.listTools();
+    const call = async (name, args) => {
+      const r = await connected.callTool({name, arguments:args});
+      assert.equal(r.isError,undefined,r.content[0].text);
+      return r.structuredContent;
+    };
+    surface.set(toolset,{tools,call});
+  }
+  const full=surface.get('full'), lite=surface.get('lite'), fetchName='nue_mcp_fetch';
+  const schema = surface => surface.tools.find(x=>x.name===fetchName).inputSchema.properties;
+  assert.ok(schema(full).sourceVersion);
+  assert.deepEqual(Object.keys(schema(lite)).sort(), ['id','replies','url']);
+  const inspected=await full.call('nue_mcp_inspect_page',{url:url+'/sections',engine:'local',prompt:'Production replicas',
+    schema:{type:'object',properties:{replicas:{type:'integer'}},required:['replicas']}});
+  assert.equal(inspected.fields.replicas,5);
+  assert.equal(inspected.extraction.status,'complete');
+  const page=await full.call(fetchName, {url, reader:'direct', maxChars:1000});
+  const next=page.metadata.sourceContinuation;
+  assert.equal(next.tool,fetchName);
+  const resumed=await full.call(next.tool,{...next.arguments,maxChars:1000});
+  assert.equal(page.text+resumed.text,body.slice(0,2000));
+
+  const saved=await lite.call(fetchName,{url});
+  assert.equal(saved.metadata?.sourceContinuation,undefined);
+  assert.ok(saved.continuation?.id);
+  body='updated since the Lite preview';
+  const snapshot=await lite.call('nue_mcp_read_output',{id:saved.continuation.id,offset:0,maxOutputChars:10000});
+  assert.ok(snapshot.text.includes('published text'));
+  assert.ok(!snapshot.text.includes('updated since'));
+  assert.ok(!snapshot.text.includes('sourceContinuation'));
+});
