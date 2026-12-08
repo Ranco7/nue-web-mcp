@@ -14,7 +14,8 @@ const [split, ...options] = process.argv.slice(2);
 const urlOnly = options.includes('--cite-url-only');
 const requested = options.filter(value => value !== '--cite-url-only');
 const phase = sets[split];
-if (!phase || !Object.hasOwn(sets, split)) throw Error('Use tune, holdout or followup, followed by optional vendor names');
+const pairedHttp = split === 'followup' || split === 'repeatHoldout';
+if (!phase || !Object.hasOwn(sets, split)) throw Error('Use tune, holdout, followup or repeatHoldout, followed by optional vendor names');
 const vendors = ['nue', 'exa', 'parallel', 'firecrawl'];
 const selected = requested.length ? [...new Set(requested)] : vendors;
 if (selected.some(name => !vendors.includes(name))) throw Error('Unknown vendor');
@@ -166,7 +167,7 @@ for (let index = 0; index < Math.max(...Object.values(phase).map(rows => rows.le
     const fixture = phase[task][index];
     if (!fixture) continue;
     sequence.push([task, fixture]);
-    if (split === 'followup' && task === 'search') sequence.push([task, fixture, true]);
+    if (pairedHttp && task === 'search') sequence.push([task, fixture, true]);
   }
 }
 const proxy = process.env.NUE_COMPARE_PROXY === '1' ? new EnvHttpProxyAgent() : undefined;
@@ -185,7 +186,7 @@ async function run(vendor) {
   const client = new Client({ name: 'nue-core-comparison', version: '1.0.0' });
   let server, service, initializationError;
   try {
-    if (vendor === 'nue' && split === 'followup') {
+    if (vendor === 'nue' && pairedHttp) {
       service = await startHttpServer({ host: '127.0.0.1', port: 0, authToken: '', toolset: 'full', apiKey: '',
         fetch: proxy ? { dispatcher: proxy } : {} });
       await client.connect(new StreamableHTTPClientTransport(new URL(service.url), {

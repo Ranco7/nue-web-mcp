@@ -127,4 +127,15 @@ const followup = {
   ],
 };
 
-export const sets = { tune, holdout, followup };
+// New search-only acceptance group for the provider-response cache.
+const repeatHoldout = { read: [], cite: [], search: [
+  { id: 'weak-finalizers', query: 'Python weakref module documentation for finalize and atexit', url: 'https://docs.python.org/3/library/weakref.html', versions: true },
+  { id: 'sqlite-generated', query: 'SQLite generated columns documentation on virtual and stored columns', url: 'https://sqlite.org/gencol.html' },
+  { id: 'materialized-views', query: 'PostgreSQL documentation materialized views rule system and refreshing the contents', url: 'https://www.postgresql.org/docs/current/rules-materializedviews.html',
+    aliases: ['15', '16', '17', '18', '19'].map(version => 'https://www.postgresql.org/docs/' + version + '/rules-materializedviews.html') },
+  { id: 'copying-sort', query: 'MDN Array.prototype.toSorted reference copying version of sort', url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/toSorted' },
+  { id: 'pod-config-map', query: 'Kubernetes ConfigMaps documentation using configuration data with Pods', url: 'https://kubernetes.io/docs/concepts/configuration/configmap/' },
+  { id: 'breadcrumb-pattern', query: 'W3C ARIA Authoring Practices breadcrumb pattern documentation for aria-current page', url: 'https://www.w3.org/WAI/ARIA/apg/patterns/breadcrumb/' },
+] };
+
+export const sets = { tune, holdout, followup, repeatHoldout };
