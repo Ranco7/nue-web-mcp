@@ -141,3 +141,37 @@ test('a document byte-order mark takes precedence over a legacy HTTP charset', a
   assert.equal(result.structuredContent.sourceEncoding, 'utf-16le');
   assert.equal(result.structuredContent.text, '雪が降る');
 });
+
+test('local inspection binds JSON field evidence to the requested section independent of order', async t => {
+  const config = (name, replicas) => '## ' + name + '\n\n```json\n' + JSON.stringify({replicas}) + '\n```';
+  let doc;
+  t.mock.method(globalThis, 'fetch', async () => new Response(doc, {headers:{'content-type':'text/markdown'}}));
+  for (const rows of [[['Staging',2],['Production',5]], [['Production',5],['Staging',2]]]) {
+    doc = rows.map(row => config(...row)).join('\n\n');
+    const read = async prompt => (await invoke({replicas:field('integer')}, {prompt})).structuredContent;
+    const selected = await read('Production replicas');
+    assert.equal(selected.fields.replicas, 5);
+    assert.equal(selected.extraction.status, 'complete');
+    assert.ok(proof(selected, '/replicas').start > selected.text.indexOf('Production'));
+    for (const prompt of ['replicas', 'Compare Staging and Production replicas', 'Canary replicas']) {
+      const ambiguous = await read(prompt);
+      assert.equal(ambiguous.extraction.status, 'partial');
+      assert.equal(ambiguous.fields?.replicas, undefined);
+    }
+  }
+});
+
+test('an unrelated JSON example is harmless, but a named section cannot borrow a field', async t=>{
+  const doc='## Blue replicas\n\n```json\n{"replicas":5}\n```\n\n## Red\n\n```json\n{"logLevel":"warn"}\n```';
+  t.mock.method(globalThis,'fetch',async()=>new Response(doc,{headers:{'content-type':'text/markdown'}}));
+  for(const prompt of [undefined,'replicas','Blue replicas','extract replicas']) {
+    const r=(await invoke({replicas:field('integer')},{prompt})).structuredContent;
+    assert.equal(r.fields.replicas,5);
+    assert.equal(r.extraction.status,'complete');
+  }
+  for (const prompt of ['Red replicas','Green replicas']) {
+    const r=(await invoke({replicas:field('integer')},{prompt})).structuredContent;
+    assert.equal(r.fields?.replicas,undefined);
+    assert.equal(r.extraction.status,'partial');
+  }
+});
