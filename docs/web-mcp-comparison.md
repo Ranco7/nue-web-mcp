@@ -192,7 +192,25 @@ Run `node scripts/compare-web-mcp.mjs --structured`. It requests the same strict
 | Nue local inspection | 8/8 across three documents | 0 | 8/8 |
 | Firecrawl anonymous JSON scrape | —, first call rate limited | — | — |
 
-Use `engine: "local"` on `nue_mcp_inspect_page` to fetch source text directly and extract top-level JSON fields, labeled values and simple two-cell field/value rows. It omits a scalar when the source supplies conflicting verified values and returns both alternatives with their quotes. The direct engine supports static text and comparisons with supplied `previousText`. Content selectors and provider-managed change tracking require the hosted engine. The live suite tests literal JSON metadata. The regression fixtures cover HTML tables, escaped strings and contradictory values.
+Use `engine: "local"` on `nue_mcp_inspect_page` to fetch source text directly and extract top-level JSON fields, labeled values and simple two-cell field/value rows. It omits a scalar when the source supplies conflicting verified values and returns both alternatives with their quotes. The direct engine supports static text, comparisons with supplied `previousText`, and conditional HTTP checks with `previousValidator`. Content selectors and provider-managed change tracking require the hosted engine. The live suite tests literal JSON metadata. The regression fixtures cover HTML tables, escaped strings and contradictory values.
+
+
+### Conditional document revalidation
+
+Call `nue_mcp_inspect_page` with `engine: "local"`, then pass the returned `validator` as `previousValidator` on a subsequent call. Nue prefers an ETag and uses a Last-Modified date when the response has no usable ETag. It sends the conditional header only to the saved URL with the same Markdown preference. HTTP 304 returns empty `text` and identifies the check in `changes.basis`. An HTTP 200 returns a normal inspection result, with a text diff if the caller supplies `previousText`. The validator tracks a publisher representation at the precision of the selected HTTP header. [HTTP 304](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/304) · [RFC 9110 conditional requests](https://www.rfc-editor.org/rfc/rfc9110.html#name-conditional-requests)
+
+The 2026-12-08 probe used two MCP calls per public URL with `maxChars: 3000`. It counted the response body bytes returned to the HTTP reader after any decompression. All six rechecks returned HTTP 304 and an empty tool text field.
+
+| Source | Validator used | First body bytes | Recheck body bytes |
+| --- | --- | ---: | ---: |
+| [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.txt) | ETag | 502,941 | 0 |
+| [MDN HTTP 304](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/304) | ETag | 215,444 | 0 |
+| [Python tomllib](https://docs.python.org/3/library/tomllib.html) | ETag | 34,923 | 0 |
+| [RFC 9111 metadata](https://www.rfc-editor.org/rfc/rfc9111.json) | ETag | 1,014 | 0 |
+| [W3C alt text decision tree](https://www.w3.org/WAI/tutorials/images/decision-tree/) | Last-Modified | 47,022 | 0 |
+| [W3C HTML 4 character set reference](https://www.w3.org/TR/1999/REC-html401-19991224/charset.html) | Last-Modified | 24,348 | 0 |
+
+The anonymous Exa and Parallel fetch schemas exposed general retrieval controls and no caller-supplied HTTP validators in this probe. Firecrawl's anonymous scrape schema exposed a cache age control. Firecrawl documents hosted snapshots and diffs as a separate workflow. The body-byte measurements above apply to Nue's direct requests. [Exa MCP](https://exa.ai/docs/get-started/exa-mcp) · [Parallel MCP](https://docs.parallel.ai/integrations/mcp/programmatic-use) · [Firecrawl change tracking](https://docs.firecrawl.dev/features/change-tracking)
 
 
 ### Public PDF text layers

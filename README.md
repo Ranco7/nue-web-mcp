@@ -73,6 +73,8 @@ Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathP
 
 直接读取会按页面声明的编码解码，保留旧网页里的字符和链接。本地检查通过 `sourceEncoding` 返回实际采用的解码器。参见[旧版中日文网页实测](docs/web-mcp-comparison.md#legacy-chinese-and-japanese-encodings)。
 
+重复检查同一页面时，可将上次本地检查的 `validator` 传给 `previousValidator`。站点返回 HTTP 304 时，Nue 返回校验结果，正文为空。参见[条件请求实测](docs/web-mcp-comparison.md#conditional-document-revalidation)。
+
 `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` 可按发布方 `llms.txt` 中的网址、标题和描述查找文档，并返回目录来源。参见[发布方目录实测](docs/web-mcp-comparison.md#publisher-index-discovery)。
 
 ## 配置
