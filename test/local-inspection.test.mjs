@@ -95,3 +95,49 @@ test('local inspection retries a rejected Markdown preference once and accepts H
   assert.match(accepts[0], /^text\/markdown,/u);
   assert.match(accepts[1], /^text\/html,/u);
 });
+
+test('local inspection uses the HTTP charset before conflicting HTML metadata', async t => {
+  const bytes = Buffer.concat([
+    Buffer.from('<meta charset="utf-8"><main><p>'),
+    Buffer.from('93fa967b8cea', 'hex'), // 日本語 in Shift_JIS
+    Buffer.from('</p></main>'),
+  ]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(bytes, {
+    headers: { 'content-type': 'text/html; profile="example; charset=gbk"; charset="Shift_JIS"' },
+  }));
+  const result = await callTool(def, { url, engine: 'local' });
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.equal(result.structuredContent.sourceEncoding, 'shift_jis');
+  assert.equal(result.structuredContent.text, '日本語');
+});
+
+test('local inspection skips fake meta tags and verifies decoded field offsets', async t => {
+  const bytes = Buffer.concat([
+    Buffer.from('<head><!-- <meta charset="windows-1252"> -->' +
+      '<script>const example = \'<meta charset="utf-8">\';</script>' +
+      '<meta content="text/html; charset=gb2312" http-equiv="Content-Type"></head>' +
+      '<main><p>Project name: '),
+    Buffer.from('d6d0cec4', 'hex'), // 中文 in GB2312
+    Buffer.from('</p></main>'),
+  ]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(bytes, {
+    headers: { 'content-type': 'text/html; charset=unknown-encoding' },
+  }));
+  const result = await invoke({ name: field('string', 'Project name') });
+  assert.equal(result.isError, undefined, result.content[0].text);
+  const page = result.structuredContent;
+  assert.equal(page.sourceEncoding, 'gbk');
+  assert.deepEqual(page.fields, { name: '中文' });
+  assert.match(proof(page, '/name').quote, /中文/u);
+});
+
+test('a document byte-order mark takes precedence over a legacy HTTP charset', async t => {
+  const bytes = Buffer.from('\ufeff<main><p>雪が降る</p></main>', 'utf16le');
+  t.mock.method(globalThis, 'fetch', async () => new Response(bytes, {
+    headers: { 'content-type': 'text/html; charset=windows-1252' },
+  }));
+  const result = await callTool(def, { url, engine: 'local' });
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.equal(result.structuredContent.sourceEncoding, 'utf-16le');
+  assert.equal(result.structuredContent.text, '雪が降る');
+});

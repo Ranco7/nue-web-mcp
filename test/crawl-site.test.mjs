@@ -84,6 +84,26 @@ test('keyless site crawl follows public links breadth-first without vendor reque
   assert.deepEqual(requests, [seed]);
 });
 
+test('local crawl resolves links after decoding a legacy HTML representation', async t => {
+  const target = origin + '/docs/' + encodeURIComponent('中文');
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url);
+    if (url === seed) return html(Buffer.concat([
+      Buffer.from('<meta charset="gb2312"><main><a href="/docs/'),
+      Buffer.from('d6d0cec4', 'hex'),
+      Buffer.from('">Documentation</a></main>'),
+    ]));
+    assert.equal(url, target);
+    return html('<main><p>Documentation found.</p></main>');
+  });
+  const crawl = await connect(t, '');
+  const result = await crawl({ engine: 'local', depth: 1, limit: 2 });
+  assert.deepEqual(requests, [seed, target]);
+  assert.equal(result.results[1].finalUrl, target);
+  assert.match(result.results[1].text, /Documentation found/u);
+});
+
 test('configured crawls preserve the Firecrawl default and accept a local override', async (t) => {
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {

@@ -144,6 +144,21 @@ Run `node scripts/compare-web-mcp.mjs --multilingual nue exa parallel firecrawl`
 Exa's fifth read received a quota response. The sixth was skipped. On the French MDN query, the reference moved from second to first. The Chinese CSS result and the RFC result each occupied one top-five slot after merging their observed URL equivalents. The UNESCO listing remained second behind another official Taj Mahal source. These are live runs with independently acquired results. The regression fixtures also check the ranking and alias decisions with fixed inputs.
 
 
+### Legacy Chinese and Japanese encodings
+
+Run `node scripts/compare-web-mcp.mjs --legacy-encoding`. The 2026-12-08 run checked for literal Chinese or Japanese phrases within the first 12,000 characters of four responses. Both Sina articles declare GB2312 in HTML. The Seiai tutorial declares Shift_JIS in HTML, and the Asahi Net essay declares ISO-2022-JP in its HTTP header. [Sina opening article](https://news.sina.com.cn/c/2008-08-09/061816088164.shtml) · [Sina broadcasting article](https://news.sina.com.cn/c/2008-08-21/093916151551.shtml) · [Seiai tutorial](https://www.seiai.ed.jp/t2000/htm3/h06a02.html) · [Asahi Net essay](https://www.asahi-net.or.jp/~sd5a-ucd/essay/htmlcharset.html)
+
+| Reader | Expected passages |
+| --- | ---: |
+| Nue local inspection at `9e0bb62` | 0/4 |
+| Nue local inspection with declared encodings | 4/4 |
+| Exa web fetch | 3/3 completed, fourth call rate limited |
+| Parallel web fetch | 3/4 |
+| Firecrawl anonymous scrape | —, first call rate limited |
+
+The direct reader checks for a byte-order mark, then a supported HTTP charset, then an HTML declaration within the first 1,024 bytes. It falls back to UTF-8 when those checks yield no supported encoding. Local inspection reports the decoder's name in `sourceEncoding`, including `gbk` for the GB2312 label. The reader decodes before extracting body text and links. Regression fixtures verify decoded quote offsets, precedence between declarations and crawl URLs containing non-ASCII text. [WHATWG Encoding Standard](https://encoding.spec.whatwg.org/)
+
+
 ### Evidence in long pages
 
 Run `node scripts/compare-web-mcp.mjs --long-evidence nue exa parallel firecrawl` to read five public URLs with fragments. The check gives each tool one call and examines at most 2,400 characters of its returned text. Nue uses its query-focused batch reader with one URL, Parallel and Firecrawl receive the question as the read objective, and Exa uses its URL fetch tool. The checker removes Markdown link wrappers and normalizes whitespace after applying the character limit. The comparison measures these MCP workflows at a small output budget. A client that retrieves the full page and searches it locally uses a different budget and workflow.

@@ -142,7 +142,17 @@ const markdownCases = [
   { id: 'mdn-429-html', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429',
     evidence: /retry-after.{0,160}(?:wait|retry)/iu },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer', '--public-x', '--pdf', '--markdown'];
+const legacyEncodingCases = [
+  { id: 'sina-opening-gb2312', url: 'https://news.sina.com.cn/c/2008-08-09/061816088164.shtml',
+    evidence: /第29届奥林匹克运动会在北京开幕/u },
+  { id: 'sina-broadcast-gb2312', url: 'https://news.sina.com.cn/c/2008-08-21/093916151551.shtml',
+    evidence: /北京奥运会转播缔造历史/u },
+  { id: 'seiai-shift-jis', url: 'https://www.seiai.ed.jp/t2000/htm3/h06a02.html',
+    evidence: /文字符号化方法の指定|文字符号化方法とは/u },
+  { id: 'asahi-iso-2022-jp', url: 'https://www.asahi-net.or.jp/~sd5a-ucd/essay/htmlcharset.html',
+    evidence: /文字符号化方法を記したMETA宣言|META情報を持つことが出来ません/iu },
+];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer', '--public-x', '--pdf', '--markdown', '--legacy-encoding'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
@@ -152,9 +162,11 @@ const developer = selectedSuites[0] === '--developer';
 const publicX = selectedSuites[0] === '--public-x';
 const pdf = selectedSuites[0] === '--pdf';
 const markdown = selectedSuites[0] === '--markdown';
+const legacyEncoding = selectedSuites[0] === '--legacy-encoding';
+const documentInspection = pdf || markdown || legacyEncoding;
 const prioritizeLinks = !process.argv.includes('--without-query');
 const respectRobots = process.argv.includes('--respect-robots');
-const fixtures = markdown ? markdownCases : pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+const fixtures = legacyEncoding ? legacyEncodingCases : markdown ? markdownCases : pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -164,9 +176,9 @@ const exaPattern = /^URL: (https?:\/\/\S+)/gmu;
 const vendors = {
   nue: {
     search: ['nue_mcp_search', c => ({ query: c.query, limit: 5 })],
-    read: pdf || markdown
-      ? ['nue_mcp_inspect_page', c => ({ url: c.url, engine: 'local', ...(pdf ? { pdfPages: 1 } : { preferMarkdown: true }),
-        maxChars: contentBudget, maxOutputChars: 16000 })] : longEvidence
+    read: documentInspection
+      ? ['nue_mcp_inspect_page', c => ({ url: c.url, engine: 'local', maxChars: contentBudget, maxOutputChars: 16000,
+        ...(pdf && { pdfPages: 1 }), ...(markdown && { preferMarkdown: true }) })] : longEvidence
       ? ['nue_mcp_read_pages', c => ({ urls: [c.url], query: c.query, maxOutputChars: contentBudget })]
       : ['nue_mcp_fetch', c => ({ url: c.url, maxChars: contentBudget, ...(c.replies && { replies: true }) })],
     urls: payload => payload.results.map(result => result.url),
@@ -422,6 +434,7 @@ async function measure(vendor, config, client, task, fixture) {
       ...(vendor === 'nue' && longEvidence ? { scope: payload.results?.[0]?.passageScope } : {}),
       ...(vendor === 'nue' && pdf ? { totalPages: payload.pdfTotalPages, pages: payload.pages?.map(page => page.pageNumber) } : {}),
       ...(vendor === 'nue' && markdown ? { sourceMediaType: payload.sourceMediaType } : {}),
+      ...(vendor === 'nue' && legacyEncoding ? { sourceEncoding: payload.sourceEncoding } : {}),
       ...(fixture.structure ? { structure: fixture.structure.test(prefix) } : {}),
       ...(vendor === 'nue' && publicX ? { post: payload.metadata?.tweetId, replyCoverage: payload.metadata?.replyCoverage,
         replyCount: payload.metadata?.replyCount } : {}) };
@@ -431,7 +444,7 @@ async function measure(vendor, config, client, task, fixture) {
 }
 
 const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && !['--without-query', '--respect-robots'].includes(arg));
-const names = selected.length ? selected : pdf || markdown ? ['nue', 'exa', 'parallel', 'firecrawl'] : developer || publicX ? ['nue', 'exa', 'parallel']
+const names = selected.length ? selected : documentInspection ? ['nue', 'exa', 'parallel', 'firecrawl'] : developer || publicX ? ['nue', 'exa', 'parallel']
   : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
@@ -472,7 +485,7 @@ async function run(vendor) {
   }
 
   try {
-    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : longEvidence || publicX || pdf || markdown ? ['read'] : ['search', 'read']) {
+    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : longEvidence || publicX || documentInspection ? ['read'] : ['search', 'read']) {
       if (task === 'developer' ? !config.search : task === 'structured' ? !['nue', 'firecrawl'].includes(vendor) :
           task === 'crawl' ? vendor === 'reference' : !config[task]) continue;
       for (const fixture of fixtures) {

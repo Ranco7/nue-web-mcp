@@ -71,6 +71,8 @@ Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathP
 
 本地检查支持 `preferMarkdown: true`，可向发布站点优先请求 Markdown。`sourceMediaType` 标明站点实际返回的媒体类型，正文里的相对链接以 `finalUrl` 为基准。参见 [Markdown 读取实测](docs/web-mcp-comparison.md#publisher-markdown-and-html-fallback)。
 
+直接读取会按页面声明的编码解码，保留旧网页里的字符和链接。本地检查通过 `sourceEncoding` 返回实际采用的解码器。参见[旧版中日文网页实测](docs/web-mcp-comparison.md#legacy-chinese-and-japanese-encodings)。
+
 `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` 可按发布方 `llms.txt` 中的网址、标题和描述查找文档，并返回目录来源。参见[发布方目录实测](docs/web-mcp-comparison.md#publisher-index-discovery)。
 
 ## 配置
