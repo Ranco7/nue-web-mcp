@@ -154,3 +154,13 @@ test('publisher freshness limits, including age on receipt, govern reuse without
     assert.equal(Boolean(rows[1].attempts[0].reusedDocument), requests===1);
   }
 });
+test('equivalent encoded fragment spellings still identify the actual reused attempt',async t=>{
+  let n=0;
+  t.mock.method(globalThis,'fetch',async()=>{n++;return new Response('Source text.',{headers:{'content-type':'text/plain'}});});
+  const urls=[base+'#café',base+'#caf%C3%A9'];
+  const rows=await call({urls,reader:'direct'});
+  assert.equal(n,1);
+  assert.deepEqual(rows.map(r=>r.url),urls);
+  assert.equal(rows[0].finalUrl,rows[1].finalUrl);
+  assert.deepEqual(rows.map(r=>!!r.attempts[0].reusedDocument),[false,true]);
+});
