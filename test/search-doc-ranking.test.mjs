@@ -63,3 +63,30 @@ test('a lookup naming a publisher and exact page title can offset an extra provi
   const withoutPublisher = 'How much water is in the ocean';
   assert.equal(rankGroups(groups, 3, { profile: retrievalProfile(withoutPublisher) }).results[0].url, related.url);
 });
+
+test('a published documentation title can beat a source file inside a repository documentation path', () => {
+  const source = { url: 'https://sqlite.org/src/doc/tip/src/json.c', title: 'SQLite: Documentation' };
+  const reference = { url: 'https://www.sqlite.org/json1.html', title: 'JSON Functions And Operators' };
+  const notes = { url: 'https://www.sqlite.org/draft/jsonb.html', title: 'The SQLite JSONB Format' };
+  const groups = groupResults([
+    { key: 'a', results: [reference, notes, source] },
+    { key: 'b', results: [notes, reference, source] },
+  ]);
+  const profile = retrievalProfile('SQLite official JSON functions documentation on the binary JSONB storage format');
+  assert.equal(rankGroups(groups, 3, { profile }).results[0].url, reference.url);
+});
+
+test('an MDN reference query can prefer a named property over an API overview', () => {
+  const root = 'https://developer.mozilla.org/en-US/docs/Web/API/';
+  const overview = { url: root + 'Intersection_Observer_API', title: 'Intersection Observer API - Web APIs | MDN' };
+  const property = { url: root + 'IntersectionObserver/rootMargin', title: 'IntersectionObserver: rootMargin property - Web APIs | MDN' };
+  const alternate = { url: 'https://example.org/intersection-observer/rootMargin', title: property.title };
+  const groups = groupResults([
+    { key: 'a', results: [property, overview, alternate] },
+    { key: 'b', results: [alternate, overview] },
+  ]);
+  const profile = retrievalProfile('MDN reference for the IntersectionObserver rootMargin property and its four CSS-like margin values');
+  assert.equal(rankGroups(groups, 3, { profile }).results[0].url, property.url);
+  const general = retrievalProfile('Compare MDN documentation and another overview of IntersectionObserver rootMargin property');
+  assert.equal(rankGroups(groups, 3, { profile: general }).results[0].url, alternate.url);
+});

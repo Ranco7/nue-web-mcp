@@ -69,7 +69,9 @@ function canonical(raw, fixture) {
     if (match) return 'x:' + match[1];
   }
   if (fixture.versions && host === 'docs.python.org') path = path.replace(/^\/3\.\d+\//u, '/3/');
-  for (const key of [...url.searchParams.keys()]) if (/^utm_/iu.test(key)) url.searchParams.delete(key);
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(?:utm_.*|trk|fbclid|gclid|ref_src)$/iu.test(key)) url.searchParams.delete(key);
+  }
   return host + path + url.search;
 }
 
@@ -188,7 +190,7 @@ async function run(vendor) {
     }
   } catch (error) {
     initializationError = rateState(error);
-    console.log(JSON.stringify({ split, vendor, task: 'initialize', status: initializationError, calls: 0, error: error.message.slice(0, 250) }));
+    console.log(JSON.stringify({ split, vendor, task: 'initialize', status: initializationError, calls: 0 }));
   }
   const blocked = new Map();
   try {
@@ -211,7 +213,7 @@ async function run(vendor) {
         result = { status: 'completed', ...measure(vendor, task, payload(reply, vendor), fixture) };
       } catch (error) {
         const status = rateState(error);
-        result = { status, error: error.message.slice(0, 250) };
+        result = { status, ...(!['quota', 'auth'].includes(status) && { error: error.message.slice(0, 250) }) };
         if (['quota', 'auth'].includes(status)) blocked.set(operation, status);
       }
       console.log(JSON.stringify({ ...identity, calls: 1, elapsedMs: elapsedMs ?? Math.round(performance.now() - start),
