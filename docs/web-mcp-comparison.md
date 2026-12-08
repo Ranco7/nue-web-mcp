@@ -349,6 +349,21 @@ On 2026-12-08, the Cloud run used `limit: 3` with both Nue discovery engines. Ex
 
 The follow-up passed each first-ranked publisher URL to local inspection with `preferMarkdown: true`. All three returned Markdown with the expected passage.
 
+### Large XML and gzip sitemaps
+
+Call `nue_mcp_map_site` with `engine: "local"`, `limit: 3`, and the seed and query below. In the 2026-12-08 Cloud runs, the old 200,000-character scan window missed all four targets. The updated reader scanned the sitemap bodies below and placed each target first. Both revisions kept the five-sitemap budget. The HTTP request counts include homepage, robots.txt, sitemap and fallback reads, plus redirects.
+
+| Seed and query | Target | Offset in uncompressed XML | Before requests | After requests |
+| --- | --- | ---: | ---: | ---: |
+| `https://developer.mozilla.org/` · `view_transition_api` | [View Transition API](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API) | 1,177,110 | 12 | 8 |
+| `https://www.postgresql.org/` · `16 catalog-pg-sequence.html` | [PostgreSQL 16 pg_sequence](https://www.postgresql.org/docs/16/catalog-pg-sequence.html) | 952,341 | 3 | 3 |
+| `https://vercel.com/` · `grpc-vs-rest` | [gRPC vs REST](https://vercel.com/i/grpc-vs-rest) | 1,367,060 | 9 | 5 |
+| `https://kubernetes.io/` · `using-api client-libraries` | [Kubernetes client libraries](https://kubernetes.io/docs/reference/using-api/client-libraries/) | 236,703 | 7 | 7 |
+
+The first sitemap is a gzip child of the MDN sitemap index. The PostgreSQL response was 4,633,390 bytes with 29,711 entries in the source snapshot. The parser reads URL entries and child sitemaps in XML order and keeps extension metadata and comments out of discovery. It allows up to 12 MiB of fetched and decompressed data per sitemap, 50,000 entries per sitemap, and 100,000 retained same-origin URLs across the discovery call, subject to a cumulative URL length budget. The tests cover late links, compressed transfer limits and the pending sitemap budget. [Sitemap protocol](https://www.sitemaps.org/protocol.html)
+
+Exa and Parallel received the same queries with `site:<host>` appended. Exa placed three of the four targets first and missed the PostgreSQL 16 edition in its first three results. Parallel placed all four first after counting the verified MDN redirect. These calls used indexed search. Firecrawl documents a hosted sitemap-only map mode, and its anonymous MCP endpoint omitted Map in this probe. Tavily did not initialize. [MDN redirect](https://developer.mozilla.org/en-US/docs/Web/API/View_Transitions_API) · [Firecrawl Map](https://docs.firecrawl.dev/api-reference/endpoint/map) · [Tavily Map](https://docs.tavily.com/documentation/api-reference/endpoint/map)
+
 ## Installation and transport checks
 
 Run `node --test test/transport-contract.test.mjs` to check the stdio executable, Streamable HTTP and the Worker transport through the MCP client SDK. Stdio and HTTP expose the same ten Full tools. The Worker exposes nine tools because its deployment does not provide the filesystem checkpoint store used by research. All three expose the local inspection option and return a tool error for an invalid URL.
