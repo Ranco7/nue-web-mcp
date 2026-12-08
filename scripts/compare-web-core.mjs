@@ -9,7 +9,9 @@ import { decodeEntities } from '../lib/html-extraction.mjs';
 import { createServer } from '../lib/server.mjs';
 import { sets } from './web-core-fixtures.mjs';
 
-const [split, ...requested] = process.argv.slice(2);
+const [split, ...options] = process.argv.slice(2);
+const urlOnly = options.includes('--cite-url-only');
+const requested = options.filter(value => value !== '--cite-url-only');
 const phase = sets[split];
 if (!phase || !['tune', 'holdout'].includes(split)) throw Error('Use tune or holdout, followed by optional vendor names');
 const vendors = ['nue', 'exa', 'parallel', 'firecrawl'];
@@ -94,7 +96,7 @@ function firstSource(vendor, data) {
 function pageParts(vendor, task, data) {
   if (vendor === 'exa') return exaSources(data);
   if (vendor === 'nue') {
-    if (task === 'read') return [{ url: data.metadata?.finalUrl ?? data.url, text: data.text, reader: data.metadata?.extractor }];
+    if (task === 'read' || urlOnly) return [{ url: data.metadata?.finalUrl ?? data.url, text: data.text, reader: data.metadata?.extractor }];
     const row = data.results?.[0];
     if (row?.error) throw Error(row.error);
     return (row?.passages ?? []).map(p => ({ url: row.finalUrl ?? row.url, text: p.text, reader: row.reader, scope: row.passageScope?.kind }));
@@ -159,7 +161,9 @@ function measure(vendor, task, data, fixture) {
 
 const sequence = [];
 for (let index = 0; index < Math.max(...Object.values(phase).map(rows => rows.length)); index++) {
-  for (const task of ['read', 'search', 'cite']) if (phase[task][index]) sequence.push([task, phase[task][index]]);
+  for (const task of urlOnly ? ['cite'] : ['read', 'search', 'cite']) {
+    if (phase[task][index]) sequence.push([task, phase[task][index]]);
+  }
 }
 const proxy = process.env.NUE_COMPARE_PROXY === '1' ? new EnvHttpProxyAgent() : undefined;
 const previousDispatcher = getGlobalDispatcher();
@@ -195,14 +199,15 @@ async function run(vendor) {
   const blocked = new Map();
   try {
     for (const [task, fixture] of sequence) {
-      const identity = { split, vendor, task, id: fixture.id, ...(fixture.kind && { kind: fixture.kind }) };
+      const identity = { split, vendor, task, id: fixture.id,
+        ...(urlOnly && { input: 'url' }), ...(fixture.kind && { kind: fixture.kind }) };
       const operation = task === 'search' ? 'search' : 'read';
       const reason = initializationError ?? blocked.get(operation);
       if (reason) {
         console.log(JSON.stringify({ ...identity, status: reason + '_skipped', calls: 0 }));
         continue;
       }
-      const [name, args] = toolsFor(vendor, task, fixture);
+      const [name, args] = urlOnly ? toolsFor(vendor, 'read', { url: fixture.url }) : toolsFor(vendor, task, fixture);
       const observed = { fetches: 0 };
       const start = performance.now();
       let result, elapsedMs;
