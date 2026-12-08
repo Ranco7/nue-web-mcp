@@ -35,6 +35,8 @@ test('repeated reference searches preserve ranks and issue fresh continuations w
   now = 60000;
   await run({});
   assert.ok(requests > initial);
+  assert.ok(fullReferenceCacheKey({ query: 'ARIA documentation for aria-current' }));
+  assert.equal(fullReferenceCacheKey({ query: 'current ARIA documentation for aria-current' }), undefined);
   const key = fullReferenceCacheKey({ query, limit: 1 });
   assert.notEqual(fullReferenceCacheKey({ query, limit: 2 }), key);
   for (const args of [{ query: 'latest archive documentation' }, { query: 'general query' },

@@ -66,3 +66,11 @@ NUE_COMPARE_PROXY=1 node scripts/compare-web-core.mjs repeatHoldout
 ```
 
 The baseline runtime is `9784a28`, which has the same library code as `bda07cb`. Use the driver and fixture manifest from `28f8095` or later for both revisions. Omit the proxy setting on a host with direct outbound access. The ledger distinguishes the baseline, intermediate build, final build and hosted runs. [Case ledger](benchmarks/web-core-followup.jsonl) · [Previous acceptance](web-core-acceptance.md)
+
+## X/Fx follow-up
+
+Four public post links covering X media and handle-free URLs, legacy Vx and FixupX were each read twice over loopback MCP HTTP. Each call checked the post ID and all prewritten body anchors. On the same four posts, the median immediate repeat fell from 158.03 ms to 3.66 ms (43.2×). Repeat outbound requests fell from four to zero. The first-call medians were 232.04 ms and 147.81 ms with four outbound requests on each revision. Network timing varied between runs. Four additional posts also passed on both reads with a 3.69 ms repeat median and zero repeat outbound requests. Each observation used one MCP tool call. [Individual timings](benchmarks/fx-repeat.jsonl) · [Benchmark driver](../scripts/measure-fx-repeat.mjs)
+
+The server can reuse an anonymous public status response for up to ten seconds. Source restrictions can shorten or disable reuse. Replies, threads, explicit API query parameters and tombstones bypass storage. A post edit or engagement change can take up to ten seconds to appear on an eligible repeat. The first call still reads the upstream API.
+
+The prior four captured search cases now score 4/4 on replay, up from 2/4. Rust standard-library type queries favor the requested type in the standard-library reference. SQLite's named backup guide outranks the individual function page. These two misses informed the correction. The stable documentation cache also recognizes the ARIA attribute spelling in the earlier breadcrumb query. Independent new-query ranking accuracy and third-party quotas were outside this targeted retest.

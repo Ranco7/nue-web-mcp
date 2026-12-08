@@ -123,3 +123,25 @@ test('automatic reading never accepts mismatched JSON or a sign-in page as a pos
   wrong = false;
   await assert.rejects(webFetch(origin, { publicOnly: true, maxReaders: 1 }), /sign-in page/);
 });
+
+test('status reuse expires and skips private responses and tombstones', async t => {
+  const { readTweet } = await import('../lib/fxtwitter.mjs');
+  const { createSearchCache } = await import('../lib/search-cache.mjs');
+  let clock = 0, requests = 0, control = 'max-age=2', deleted = false;
+  const cache = createSearchCache(() => clock);
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    return Response.json({ status: deleted ? { type: 'tombstone', id: postId, reason: 'deleted' } : makePost(postId, 'Public') },
+      { headers: { 'cache-control': control } });
+  });
+  const read = () => readTweet(fxOrigin + '/2/status/' + postId, undefined, cache);
+  await read(); await read();
+  assert.equal(requests, 1);
+  clock = 2001; control = 'private';
+  await read(); await read();
+  assert.equal(requests, 3);
+  control = 'max-age=100'; deleted = true;
+  assert.ok((await read()).tombstone);
+  assert.ok((await read()).tombstone);
+  assert.equal(requests, 5);
+});

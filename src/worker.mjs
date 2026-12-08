@@ -47,7 +47,7 @@ async function invoke(defs, params, env, signal) {
   return callTool(
     def,
     args.data,
-    { apiKey, defaultPreset: env.NUE_PRESET, searchCache: searchCaches.get(env), fetch: { publicOnly: true, apiKey } },
+    { apiKey, defaultPreset: env.NUE_PRESET, searchCache: searchCaches.get(env), fetch: { publicOnly: true, apiKey, postCache: searchCaches.get(env) } },
     signal,
   );
 }
