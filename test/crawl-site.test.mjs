@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createServer as createHttpServer } from 'node:http';
+import { Agent } from 'undici';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../lib/server.mjs';
@@ -10,8 +12,8 @@ const child = origin + '/docs/manual?v=1&lang=zh';
 const hosted = 'https://api.firecrawl.dev/v2/scrape';
 const html = (body) => new Response(body, { headers: { 'content-type': 'text/html' } });
 
-async function connect(t, apiKey) {
-  const server = createServer({ toolset: 'full', apiKey });
+async function connect(t, apiKey, fetch) {
+  const server = createServer({ toolset: 'full', apiKey, fetch });
   const client = new Client({ name: 'crawl-contract', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   t.after(async () => {
@@ -200,4 +202,30 @@ test('local robots reporting distinguishes missing, denied and unavailable polic
   assert.equal(denied.stopReason, 'robots_denied');
   assert.equal(denied.attempted, 0);
   assert.equal(requested.filter(url => url === seed).length, 1);
+});
+
+test('redirected document uses its first active base for both navigation and rendered links', async t => {
+  const requests = [];
+  const fixture = createHttpServer((req, res) => {
+    requests.push(req.url);
+    if (req.url === '/docs') { res.writeHead(302, { location: '/docs/v1/index.html' }); res.end(); return; }
+    res.setHeader('content-type', 'text/html');
+    res.end(req.url === '/docs/v1/index.html'
+      ? '<head><!-- <base href="/fake/"> --><template><base href="/fake/"></template>' +
+        '<base target="_blank"><base href="../shared/"><base href="/ignored/"></head><body>' +
+        '<h2 id="here">Index</h2><a href="manual.html?x=1&amp;y=2">Manual</a></body>'
+      : '<p>Destination text.</p>');
+  });
+  await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+  const dispatcher = new Agent({ connect: { autoSelectFamily: false, lookup: (_host, _opts, cb) => cb(null, '127.0.0.1', 4) } });
+  t.after(async () => { await dispatcher.close(); await new Promise(resolve => fixture.close(resolve)); });
+  const host = 'http://docs.example.org:' + fixture.address().port;
+  const landing = host + '/docs/v1/index.html';
+  const target = host + '/docs/shared/manual.html?x=1&y=2';
+  const result = await (await connect(t, '', { dispatcher }))({ url: host + '/docs', depth: 1 });
+  assert.deepEqual(requests, ['/docs', '/docs/v1/index.html', '/docs/shared/manual.html?x=1&y=2']);
+  assert.equal(result.results[0].finalUrl, landing);
+  assert.ok(result.results[0].text.includes('[Manual](' + target + ')'));
+  assert.ok(result.results[0].text.includes(landing + '#here'));
+  assert.match(result.results[1].text, /Destination text/);
 });

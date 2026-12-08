@@ -74,3 +74,19 @@ Four public post links covering X media and handle-free URLs, legacy Vx and Fixu
 The server can reuse an anonymous public status response for up to ten seconds. Source restrictions can shorten or disable reuse. Replies, threads, explicit API query parameters and tombstones bypass storage. A post edit or engagement change can take up to ten seconds to appear on an eligible repeat. The first call still reads the upstream API.
 
 The prior four captured search cases now score 4/4 on replay, up from 2/4. Rust standard-library type queries favor the requested type in the standard-library reference. SQLite's named backup guide outranks the individual function page. These two misses informed the correction. The stable documentation cache also recognizes the ARIA attribute spelling in the earlier breadcrumb query. Independent new-query ranking accuracy and third-party quotas were outside this targeted retest.
+
+## First reads and document bases
+
+Six public NASA and JPL posts linked from the Perseverance and Ingenuity articles were new to the benchmark. A fresh full HTTP server read each once per revision. Every call made one upstream request and matched the returned post ID and full source text. Timings cover loopback MCP and the public upstream via the same proxy. Upstream time runs from fetch invocation through the final response chunk. The remainder includes MCP, local processing and measurement overhead. [Raw timings](benchmarks/fx-first.jsonl) · [Driver](../scripts/measure-fx-first.mjs)
+
+| Median across six posts | Before | After |
+| --- | ---: | ---: |
+| First read | 179.95 ms | 134.29 ms |
+| Fx request and response body | 173.77 ms | 129.42 ms |
+| Remaining time | 5.35 ms | 4.88 ms |
+
+The median upstream fraction before the change was 97%. A four-post alternating-order probe of the legacy endpoint produced different rendered output on all four, so the public adapter continues using v2. Nue now constructs fallback readers only when it reaches them. The upstream timing changed substantially between live runs. The measurements establish the location of the bottleneck and do not isolate a causal end-to-end speedup.
+
+A loopback HTTP origin verified a redirect to `/docs/v1/index.html` with `<base href="../shared/">`. Before the fix the crawler requested `/docs/v1/manual.html?x=1&y=2`. Afterward the origin received `/docs/shared/manual.html?x=1&y=2`, the returned body linked to that same address, and the child's body contained the destination text. The reported document URL and generated heading anchor retained the redirect destination.
+
+Three fresh search questions used one MCP call each. The ranker was unchanged. The Go strings CutPrefix query returned `go.dev/pkg/strings`, verified to redirect to the expected `pkg.go.dev/strings`. Rust Barrier returned the exact standard-library page. SQLite VACUUM INTO returned a versioned System.Data.SQLite copy instead of the requested SQLite command reference. This gives one exact first URL and two first-place publisher targets after following redirects.
