@@ -4,7 +4,7 @@ const registry = 'https://registry.modelcontextprotocol.io/v0.1/servers';
 const defaultTerms = [
   'web-search', 'websearch', 'web-fetch', 'web-reader', 'web-extract',
   'web-scrap', 'web-research', 'browser', 'crawl', 'searxng', 'serp',
-  'firecrawl', 'playwright', 'puppeteer', 'jina', 'tavily',
+  'firecrawl', 'playwright', 'puppeteer', 'jina', 'tavily', 'rss', 'atom-feed', 'feed-reader',
 ];
 const tsv = process.argv.includes('--tsv');
 const inputs = process.argv.slice(2).filter(arg => arg !== '--tsv');

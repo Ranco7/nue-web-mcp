@@ -5,6 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { EnvHttpProxyAgent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { createServer } from '../lib/server.mjs';
+import { decodeEntities } from '../lib/html-extraction.mjs';
 
 const cases = [
   { id: 'python-tomllib', query: 'Python tomllib load binary file documentation',
@@ -108,6 +109,21 @@ const jsonLdCases = [
   { id: 'bbc-pancake-json-ld', url: 'https://www.bbcgoodfood.com/recipes/easy-pancakes', jsonLd: { type: 'Recipe' },
     expected: { name: 'Easy pancakes', cookTime: 'PT20M', prepTime: 'PT10M', totalTime: 'PT30M' } },
 ];
+const feedCases = [
+  { id: 'w3c-blog-feed', url: 'https://www.w3.org/blog/', feed: 'https://www.w3.org/blog/feed/',
+    target: 'https://www.w3.org/blog/2026/tag-note-explained-user-agents/', title: 'TAG Note explained: User Agents',
+    query: 'User Agents', published: 'Tue, 24 Nov 2026 10:49:00 +0000' },
+  { id: 'nodejs-blog-feed', url: 'https://nodejs.org/en/blog', feed: 'https://nodejs.org/en/feed/blog.xml',
+    target: 'https://nodejs.org/en/blog/release/v24.23.0', title: 'Node.js 24.23.0 (LTS)',
+    query: 'Node.js 24.23.0', published: 'Mon, 30 Nov 2026 23:08:34 GMT' },
+  { id: 'github-blog-feed', url: 'https://blog.github.com/', feed: 'https://blog.github.com/feed/',
+    target: 'https://blog.github.com/ai-and-ml/github-copilot/more-agents-fewer-blind-spots-inside-github-copilot-code-review/',
+    title: 'More agents, fewer blind spots: Inside GitHub Copilot code review',
+    query: 'fewer blind spots', published: 'Mon, 30 Nov 2026 17:30:00 +0000' },
+  { id: 'github-nodejs-atom', url: 'https://github.com/nodejs/node/releases.atom', feed: 'https://github.com/nodejs/node/releases.atom',
+    target: 'https://github.com/nodejs/node/releases/tag/v24.23.0', title: "2026-11-30, Version 24.23.0 'Krypton' (LTS), @aduh95",
+    query: 'Version 24.23.0', updated: '2026-11-30T23:07:40Z' },
+];
 const developerCases = [
   { id: 'requests-issue-5902', type: 'issue',
     query: 'psf/requests#5902 Spanish documentation translation links 404',
@@ -190,13 +206,16 @@ const publicReferenceCases = [
     url: 'https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_undo/',
     evidence: /previous revision|--to-revision/iu },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--json-ld', '--developer', '--public-x', '--pdf', '--markdown', '--legacy-encoding', '--public-references'];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--json-ld', '--feeds', '--developer', '--public-x', '--pdf', '--markdown', '--legacy-encoding', '--public-references'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
 const crawl = selectedSuites[0] === '--crawl';
 const jsonLd = selectedSuites[0] === '--json-ld';
 const structured = selectedSuites[0] === '--structured' || jsonLd;
+const feeds = selectedSuites[0] === '--feeds';
+const localMap = process.argv.includes('--local-map');
+if (localMap && !feeds) throw new Error('--local-map requires --feeds');
 const developer = selectedSuites[0] === '--developer';
 const publicX = selectedSuites[0] === '--public-x';
 const pdf = selectedSuites[0] === '--pdf';
@@ -206,7 +225,7 @@ const documentInspection = pdf || markdown || legacyEncoding;
 const prioritizeLinks = !process.argv.includes('--without-query');
 const respectRobots = process.argv.includes('--respect-robots');
 const fixtures = selectedSuites[0] === '--public-references' ? publicReferenceCases :
-  jsonLd ? jsonLdCases : legacyEncoding ? legacyEncodingCases : markdown ? markdownCases : pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+  feeds ? feedCases : jsonLd ? jsonLdCases : legacyEncoding ? legacyEncodingCases : markdown ? markdownCases : pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -255,7 +274,25 @@ const vendors = {
     text: payload => payload.results.map(result => result.raw_content).join('\n'),
   },
   reference: {
+    stdio: ['mcp-server-fetch==2026.12.5'],
     read: ['fetch', c => ({ url: c.url, max_length: contentBudget })],
+    text: payload => payload,
+  },
+  rss: {
+    stdio: ['--with', 'fastmcp==2.5.2', '--with', 'mcp==1.9.4', '--with', 'pydantic==2.11.7', 'mcp-server-rss==0.1.0'],
+    feedItems: ['feed', c => ({ url: c.url, limit: 10 })],
+  },
+  'honest-rss': {
+    stdio: ['honest-rss-mcp==0.2.0'],
+    feedItems: ['fetch_feed', c => ({ url: c.feed, limit: 10 })],
+  },
+  'honest-rss-search': {
+    stdio: ['honest-rss-mcp==0.2.0'],
+    feedItems: ['search_entries', c => ({ url: c.feed, query: c.query, limit: 10 })],
+  },
+  'mcpgrid-rss': {
+    endpoint: 'https://rss.mcpgrid.io',
+    feedRead: ['read_feed', c => ({ feed_url: c.feed, max_items: 10 })],
     text: payload => payload,
   },
 };
@@ -307,7 +344,7 @@ function payloadOf(reply, vendor) {
   }
   if (reply.structuredContent && !['exa', 'reference'].includes(vendor)) return reply.structuredContent;
   const text = reply.content?.filter(block => block.type === 'text').map(block => block.text).join('\n') ?? '';
-  if (['exa', 'reference'].includes(vendor)) return text;
+  if (['exa', 'reference', 'mcpgrid-rss'].includes(vendor)) return text;
   return JSON.parse(text);
 }
 
@@ -496,9 +533,57 @@ async function measure(vendor, config, client, task, fixture) {
   }
 }
 
-const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && !['--without-query', '--respect-robots'].includes(arg));
-const names = selected.length ? selected : documentInspection ? ['nue', 'exa', 'parallel', 'firecrawl'] : developer || publicX ? ['nue', 'exa', 'parallel']
-  : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => name !== 'reference');
+async function measureFeed(vendor, config, client, fixture) {
+  try {
+    const date = fixture.published ?? fixture.updated;
+    if (vendor === 'nue') {
+      const reply = await client.callTool({ name: 'nue_mcp_map_site', arguments: {
+        url: fixture.url, query: fixture.query, engine: localMap ? 'local' : 'feed', limit: 10, maxOutputChars: 16000,
+      } }, undefined, { timeout: 30000 });
+      const payload = payloadOf(reply, vendor);
+      const index = payload.links.findIndex(row => row.url === fixture.target);
+      const row = payload.links[index];
+      return { status: payload.links.length ? 'ok' : 'empty', rank: index < 0 ? null : index + 1,
+        feed: payload.manifestUrl === fixture.feed, link: Boolean(row), title: row?.title === fixture.title,
+        date: fixture.published ? row?.published === date : row?.updated === date };
+    }
+    if (config.feedItems) {
+      const [name, args] = config.feedItems;
+      const reply = await client.callTool({ name, arguments: args(fixture) }, undefined, { timeout: 30000 });
+      const result = payloadOf(reply, vendor);
+      const payload = typeof result === 'string' ? JSON.parse(result) : result;
+      const rows = payload.entries ?? payload.matches ?? [];
+      const index = rows.findIndex(row => row.link === fixture.target);
+      const row = rows[index];
+      return { status: rows.length ? 'ok' : 'empty', rank: index < 0 ? null : index + 1,
+        ...(payload.metadata?.feed_url && { feed: payload.metadata.feed_url === fixture.feed }),
+        link: Boolean(row), title: row?.title === fixture.title,
+        date: row?.published === date, dateField: row?.published === date ? 'published' : null };
+    }
+
+    const [name, args] = config.feedRead ?? config.read;
+    const reply = await client.callTool({ name, arguments: args(config.feedRead ? fixture : { url: fixture.feed }) }, undefined, { timeout: 28000 });
+    const upstream = reply.isError && /^Feed fetch error: HTTP (\d{3})\b/u.exec(reply.content[0]?.text ?? '');
+    if (upstream) return { status: 'publisher_http_error', code: Number(upstream[1]) };
+    const payload = payloadOf(reply, vendor);
+    const body = decodeEntities(config.text(payload) ?? '').replace(/\s+/gu, ' ').trim();
+    const target = fixture.target.replace(/\/$/u, '');
+    const positions = [...body.matchAll(/https?:\/\/[^\s<>"')\]]+/gu)]
+      .filter(([href]) => href.replace(/[.,]+$/u, '').replace(/\/$/u, '') === target);
+    const windows = positions.map(({ index }) => body.slice(Math.max(0, index - 500), index + 500));
+    const isoDate = new Date(date).toISOString().replace('.000Z', 'Z');
+    return { status: body ? 'ok' : 'empty', link: positions.length > 0,
+      title: windows.some(text => text.includes(fixture.title)),
+      date: windows.some(text => text.includes(date) || text.includes(isoDate)) };
+  } catch (error) {
+    return { status: failure(error) };
+  }
+}
+
+const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && !['--without-query', '--respect-robots', '--local-map'].includes(arg));
+const names = selected.length ? selected : localMap ? ['nue'] : feeds ? ['nue', 'rss', 'honest-rss-search', 'mcpgrid-rss', 'exa', 'parallel', 'firecrawl']
+  : documentInspection ? ['nue', 'exa', 'parallel', 'firecrawl'] : developer || publicX ? ['nue', 'exa', 'parallel']
+  : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => vendors[name].search);
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
 const proxy = process.env.NUE_COMPARE_PROXY === '1' ? new EnvHttpProxyAgent() : null;
@@ -514,11 +599,11 @@ async function run(vendor) {
       const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
       await server.connect(serverTransport);
       await client.connect(clientTransport);
-    } else if (vendor === 'reference') {
+    } else if (config.stdio) {
       const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
         /^(?:PATH|SYSTEMROOT|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|UV_NATIVE_TLS|(?:https?|no|all)_proxy)$/iu.test(name)));
       await client.connect(new StdioClientTransport({
-        command: 'uvx', args: ['mcp-server-fetch==2026.12.5'], env, stderr: 'ignore',
+        command: 'uvx', args: config.stdio, env, stderr: 'ignore',
       }));
     } else {
       const transport = new StreamableHTTPClientTransport(new URL(config.endpoint), {
@@ -538,14 +623,15 @@ async function run(vendor) {
   }
 
   try {
-    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : longEvidence || publicX || documentInspection ? ['read'] : ['search', 'read']) {
+    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : feeds ? ['feed'] : longEvidence || publicX || documentInspection ? ['read'] : ['search', 'read']) {
       if (task === 'developer' ? !config.search : task === 'structured' ? !['nue', 'firecrawl'].includes(vendor) :
-          task === 'crawl' ? vendor === 'reference' : !config[task]) continue;
+          task === 'crawl' ? !config.search : task === 'feed' ? !(config.feedItems || config.feedRead || config.read) : !config[task]) continue;
       for (const fixture of fixtures) {
         const start = performance.now();
         const row = task === 'developer' ? await measureDeveloper(vendor, config, client, fixture)
           : task === 'structured' ? await measureStructured(vendor, client, fixture) :
           task === 'crawl' ? await measureCrawl(vendor, config, client, fixture)
+          : task === 'feed' ? await measureFeed(vendor, config, client, fixture)
           : await measure(vendor, config, client, task, fixture);
         const elapsedMs = Math.round(performance.now() - start);
         console.log(JSON.stringify({ vendor, task, case: fixture.id, elapsedMs, ...row }));

@@ -79,6 +79,8 @@ Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathP
 
 `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` 可按发布方 `llms.txt` 中的网址、标题和描述查找文档，并返回目录来源。参见[发布方目录实测](docs/web-mcp-comparison.md#publisher-index-discovery)。
 
+`nue_mcp_map_site({ url: "https://www.w3.org/blog/", engine: "feed", query: "User Agents" })` 可发现发布方的 RSS 或 Atom feed 并排序条目，返回 feed 地址和发布方提供的发布日期、更新日期。参见[订阅源实测](docs/web-mcp-comparison.md#publisher-feed-discovery)。
+
 ## 配置
 
 | 环境变量 | 用途 |

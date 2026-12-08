@@ -2,7 +2,7 @@
 
 Public discovery snapshot, 2026-12-08. It covers separately maintained MCP servers whose primary workflow is public web search, site discovery, reading, extraction, research or browser interaction. API-only services and directory mirrors are excluded. Search results came from Exa across general search, research, keyless and regional search, fetch, site extraction and browser automation. The [MCP Registry](https://registry.modelcontextprotocol.io/) and [Awesome MCP Servers search index](https://github.com/TensorBlock/awesome-mcp-servers/blob/main/docs/search.md) surface additional implementations. Unlisted servers and changes after the snapshot can affect coverage.
 
-The [Registry discovery inventory](web-mcp-registry-inventory.tsv) contains 420 candidate names from a paginated sweep of 16 terms. Run `node scripts/discover-web-mcp.mjs` for the per-term counts, candidate metadata and repositories, or add `--tsv` to reproduce the inventory format. The script requests the latest version, follows every cursor and deduplicates by server name. Browser automation, SEO, domain-specific tools and wrapper registrations overlap with those results. A second discovery pass used the first 30 results per query in MCP Toplist for `web search fetch citation research`, `web content extraction html markdown website crawler` and `web search MCP news language regional sources`. It surfaced 12 additional offerings verified in first-party sources, bringing the matrix to 68 alternatives. [MCP Toplist](https://mcptoplist.com/)
+The [Registry discovery inventory](web-mcp-registry-inventory.tsv) contains 477 candidate names across 19 terms. The initial 16-term sweep found 420 names. A focused `rss`, `atom-feed` and `feed-reader` sweep added 57 distinct names. Run `node scripts/discover-web-mcp.mjs` for the per-term counts, candidate metadata and repositories, or add `--tsv` to reproduce the inventory format. The script requests the latest version, follows every cursor and deduplicates by server name. Browser automation, SEO, domain-specific tools and wrapper registrations overlap with those results. A separate discovery pass used the first 30 results per query in MCP Toplist for `web search fetch citation research`, `web content extraction html markdown website crawler` and `web search MCP news language regional sources`. The matrix covers 76 alternatives with first-party references, including eight feed-focused implementations. [MCP Toplist](https://mcptoplist.com/)
 
 The matrix records capabilities exposed by each MCP offering according to linked first-party material. It does not score output quality, latency or reliability. Credentials and plan requirements vary by operation and deployment. Keyless hosted access still routes requests through the hosted provider.
 
@@ -77,6 +77,14 @@ The matrix records capabilities exposed by each MCP offering according to linked
 | SunZhi-Will Website to Markdown | Page cleanup with language detection and OpenAPI or Swagger document extraction. | [Project README](https://github.com/SunZhi-Will/website-to-markdown-mcp) |
 | Fast Web Search MCP | DuckDuckGo search with Bing fallback, Wikipedia lookup, page extraction and combined search-and-read. | [Project README](https://github.com/iPraBhu/fast-web-search-mcp) |
 | Zhipu Web Search MCP | Local stdio wrapper for Zhipu Web Search API with date range, domain and summary-size parameters. | [Project README](https://github.com/cr-zhichen/cc-zhipu-web-search) |
+| MCP RSS Feed Server | Discovers feeds from a page and returns structured RSS or Atom entries. | [PyPI package](https://pypi.org/project/mcp-server-rss/) |
+| honest-rss-mcp | Local feed parsing, entry substring search and multi-feed metadata. | [Project README](https://github.com/bartosz-kuc/honest-rss-mcp) |
+| MCPGrid RSS | Hosted reads of recent entries in a supplied public RSS or Atom feed. | [Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.mcpgrid%2Frss/versions/latest) |
+| RSS Feed MCP | Hosted RSS, Atom, RDF and JSON Feed with feed discovery and news search. | [Project README](https://github.com/ux-xd/rss-feed-mcp) |
+| rss-reader-mcp | Local RSS and Atom fetch, keyword search and feed metadata. | [Project README](https://github.com/GaryRogers/rss-reader-mcp) |
+| rss-cli | Locally run MCP with feed discovery, batch fetching, cached items and content budgets. | [Project README](https://github.com/anderender/rss-cli) |
+| RSS Feed MCP Server | Local RSS, Atom and JSON Feed parsing, filtering, validation and comparison. | [Project README](https://github.com/kiliczsh/rss-mcp-server) |
+| huangcheng/rss-mcp | Local recurring RSS and Atom subscriptions with cached entries and full-text search. | [Project README](https://github.com/huangcheng/rss-mcp) |
 
 
 ## Live search and reading comparison
@@ -362,6 +370,25 @@ On 2026-12-08, the Cloud run used `limit: 3` with both Nue discovery engines. Ex
 | `https://nextjs.org/docs/` · `static dynamic rendering spectrum component` | [Next.js rendering philosophy](https://nextjs.org/docs/app/guides/rendering-philosophy) | 1 | — | 1 | 1 |
 
 The follow-up passed each first-ranked publisher URL to local inspection with `preferMarkdown: true`. All three returned Markdown with the expected passage.
+
+### Publisher feed discovery
+
+Pass a feed URL or a page that advertises one to `nue_mcp_map_site` with `engine: "feed"`. Nue reads RSS 2.0 or Atom, checks up to three same-origin alternate feeds in page order, and returns the first feed with same-origin entries. It uses each entry's URL, title and description for query ranking and preserves feed order for ties. `manifestUrl` identifies the feed, and `published` and `updated` preserve the dates supplied by the publisher. Each document is limited to 2 MiB and each feed scan to 2,000 entries. [RSS autodiscovery](https://www.rssboard.org/rss-autodiscovery) · [RSS 2.0](https://www.rssboard.org/rss-specification) · [Atom](https://www.rfc-editor.org/rfc/rfc4287)
+
+Run `node scripts/compare-web-mcp.mjs --feeds` for the four public cases from W3C, Node.js, the GitHub Blog and the Node.js repository. Add `--local-map` to test Nue's existing URL mapper. The 2026-12-08 Cloud run used the configured proxy. Nue and MCP RSS Feed Server received the same inputs. Three were landing pages and one was an explicit Atom URL. The other tools received the known feed URLs. Nue and `honest-rss-mcp` search received the same queries. Two Python competitors run through `uvx` with pinned versions. The runner pins compatible FastMCP, MCP SDK and Pydantic versions for `mcp-server-rss==0.1.0`. [W3C RSS](https://www.w3.org/blog/feed/) · [Node.js RSS](https://nodejs.org/en/feed/blog.xml) · [GitHub Blog RSS](https://blog.github.com/feed/) · [Node.js releases Atom](https://github.com/nodejs/node/releases.atom)
+
+| Workflow | Target URL | Exact title | Date value | Rank when returned as items |
+| --- | ---: | ---: | ---: | --- |
+| Nue local map | 3/4 | 3/4 | 0/4 | 1, 1, 1, — |
+| Nue feed map | 4/4 | 4/4 | 4/4 | 1, 1, 1, 1 |
+| `mcp-server-rss` feed discovery and parsing | 4/4 | 4/4 | 4/4 | 3, 2, 3, 2 in feed order |
+| `honest-rss-mcp` entry search | 4/4 | 4/4 | 4/4 | 1, 1, 1, 1 |
+| MCPGrid RSS `read_feed` | 3/3 | 3/3 | 3/3 | W3C returned upstream HTTP 403 |
+| Exa web fetch | 1/4 | 0/4 | 1/4 | |
+| Parallel web fetch | 2/4 | 2/4 | 2/4 | |
+| MCP Fetch reference server | 1/3 | 1/3 | 1/3 | Atom call returned a tool error |
+
+For text responses, the runner checks the title and timestamp within 500 characters of a matching entry URL. Nue returned the Atom entry's timestamp as `updated` and omitted `published`. Both local Python competitors returned the same timestamp as `published`. Firecrawl hit its anonymous quota on the first call. Tavily required authentication at initialization. RSS Feed MCP's advertised endpoint failed to connect from the Cloud environment. [RSS Feed MCP tool reference](https://rssfeedmcp.dev/llms-full.txt)
 
 ### Large XML and gzip sitemaps
 

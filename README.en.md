@@ -79,6 +79,8 @@ For repeated local checks, pass the first response's `validator` as `previousVal
 
 Use `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` to discover pages from a publisher's `llms.txt`. It ranks URLs, titles and descriptions and reports the index URL. See the [publisher index comparison](docs/web-mcp-comparison.md#publisher-index-discovery).
 
+Use `nue_mcp_map_site({ url: "https://www.w3.org/blog/", engine: "feed", query: "User Agents" })` to discover and rank entries from a publisher's RSS or Atom feed. Results include the feed URL and any published or updated dates the feed supplies. See the [feed comparison](docs/web-mcp-comparison.md#publisher-feed-discovery).
+
 ## Configuration
 
 | Environment variable | Purpose |
