@@ -41,3 +41,24 @@ test('repeated reference searches preserve ranks and issue fresh continuations w
     { query, providers: ['exa'] }, { query, mode: 'merge' }]) assert.equal(fullReferenceCacheKey(args), undefined);
   assert.equal(fullReferenceCacheKey({ query }, { endpoints: {} }), undefined);
 });
+
+test('a recovered provider can join cached successes on the next call', async t => {
+  let available = false;
+  const counts = { exa: 0, keenable: 0 };
+  t.mock.method(globalThis, 'fetch', async input => {
+    const isExa = String(input).includes('mcp.exa.');
+    const vendor = isExa ? 'exa' : 'keenable';
+    counts[vendor]++;
+    if (isExa && !available) return new Response('provider unavailable', { status: 503 });
+    const row = { url: 'https://example.org/' + vendor, title: 'Archive reference', snippet: 'Archive reference for a document.' };
+    return isExa ? Response.json({ result: { structuredContent: { results: [row] } } })
+      : Response.json({ results: [row] });
+  });
+  const def = getTools('full').find(tool => tool.name === 'nue_mcp_search');
+  const config = { searchCache: createSearchCache(), search: { maxProviders: 2 } };
+  const call = () => callTool(def, { query: 'Archive reference for a document', limit: 2 }, config);
+  assert.equal((await call()).structuredContent.results.length, 1);
+  available = true;
+  assert.equal((await call()).structuredContent.results.length, 2);
+  assert.deepEqual(counts, { exa: 2, keenable: 1 });
+});
