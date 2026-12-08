@@ -69,6 +69,8 @@ Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathP
 
 在 Node.js 部署上，`nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` 直接读取公开 PDF 前两页的文字层，并返回带页码的摘录和文档总页数。参见[公开 PDF 对照实测](docs/web-mcp-comparison.md#public-pdf-text-layers)。
 
+本地检查支持 `preferMarkdown: true`，可向发布站点优先请求 Markdown。`sourceMediaType` 标明站点实际返回的媒体类型，正文里的相对链接以 `finalUrl` 为基准。参见 [Markdown 读取实测](docs/web-mcp-comparison.md#publisher-markdown-and-html-fallback)。
+
 ## 配置
 
 | 环境变量 | 用途 |

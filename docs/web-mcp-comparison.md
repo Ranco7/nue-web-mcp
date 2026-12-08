@@ -194,6 +194,20 @@ Run `node scripts/compare-web-mcp.mjs --pdf`. The 2026-12-08 run checked the bod
 In the Node Full toolset, call `nue_mcp_inspect_page` with `engine: "local"` and `pdfPages` from 1 to 30. It downloads the public PDF directly, returns `pdfTotalPages` and includes a numbered preview for each parsed page. The input limit is 12 MiB, with a 12-second deadline for download and extraction. The parser reads the embedded text layer. Scans need OCR, and Worker deployments use the hosted PDF parser. [W3C fixture](https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf) · [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.pdf) · [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.pdf)
 
 
+### Publisher Markdown and HTML fallback
+
+Run `node scripts/compare-web-mcp.mjs --markdown` for three publishers that offer Markdown and one HTML fallback. The 2026-12-08 run checks expected text in the first 12,000 characters. It separately checks a JavaScript fence on Cloudflare's Fetch reference, a shell fence and install command on Vercel's CLI overview, and the GitHub REST API quickstart link. The MDN case checks Retry-After guidance in an HTML response. [Cloudflare Fetch](https://developers.cloudflare.com/workers/runtime-apis/fetch/) · [Vercel CLI](https://vercel.com/docs/cli) · [GitHub REST API](https://docs.github.com/en/rest) · [MDN HTTP 429](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429)
+
+| Reader | Expected text | Selected Markdown structures |
+| --- | ---: | ---: |
+| Nue local inspection with Markdown preference | 4/4 | 3/3 |
+| Parallel web fetch | 4/4 | 3/3 |
+| Exa web fetch | 4/4 | 1/3 |
+| Firecrawl anonymous scrape | —, first call rate limited | — |
+
+Call `nue_mcp_inspect_page` with `engine: "local"` and `preferMarkdown: true` to request Markdown and allow HTML. `sourceMediaType` reports what the publisher returned. If the server rejects the preferred media type with HTTP 406, Nue retries once with its standard HTML preference. The default local request received HTML from all four fixtures and matched one of the three structure checks. The tests verify that paged Markdown preserves code indentation, literal tags and link targets.
+
+
 ### Repository-scoped developer sources
 
 Run `node scripts/compare-web-mcp.mjs --developer` for four public Requests repository tasks. These cover an exact issue, an exact merged PR, discovery of a merged PR by title, and evidence from a README. The target is the GitHub URL. The checker requires relevant source text in the returned passages or fetched page. Nue uses its developer tool. Exa and Parallel use their general web search and read tools with a repository-shaped site query, followed by a read only when the target appears in the first five. The Exa code-context tool and GitHub account-linked integrations are outside this run.

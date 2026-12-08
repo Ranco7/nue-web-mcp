@@ -69,6 +69,8 @@ In Full mode, `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: 
 
 On Node.js, `nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` reads the first two pages of a public PDF directly and returns numbered excerpts and the total page count. This mode requires a text layer. See the [public PDF comparison](docs/web-mcp-comparison.md#public-pdf-text-layers).
 
+With local inspection, set `preferMarkdown: true` to request the publisher's Markdown representation. The response reports `sourceMediaType`, and relative links resolve against `finalUrl`. See the [Markdown reader comparison](docs/web-mcp-comparison.md#publisher-markdown-and-html-fallback).
+
 ## Configuration
 
 | Environment variable | Purpose |

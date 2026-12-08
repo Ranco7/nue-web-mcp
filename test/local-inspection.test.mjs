@@ -56,3 +56,42 @@ test('local inspection reads labeled tables and withholds a conflicting scalar',
   for (const quote of [...conflict.previous.evidence, ...conflict.evidence])
     assert.equal(result.text.slice(quote.start, quote.end), quote.quote);
 });
+
+test('local inspection preserves publisher Markdown and its pagination offsets', async t => {
+  const opening = '# Example\n\n' + 'Source text. '.repeat(80) + '\n\n[Guide](../guide)\n\n';
+  const example = '```html\n<details>\n  <summary>Snow 雪</summary>\n</details>\n```\n';
+  t.mock.method(globalThis, 'fetch', async (target, options) => {
+    assert.equal(target, url);
+    assert.match(options.headers.accept, /^text\/markdown,/u);
+    return new Response(opening + example, { headers: { 'content-type': 'text/markdown; charset=UTF-8' } });
+  });
+  const args = { url, engine: 'local', preferMarkdown: true };
+  const first = await callTool(def, { ...args, maxChars: opening.length }, {});
+  assert.equal(first.isError, undefined, first.content[0].text);
+  assert.equal(first.structuredContent.sourceMediaType, 'text/markdown');
+  assert.equal(first.structuredContent.text, opening);
+  assert.equal(first.structuredContent.nextOffset, opening.length);
+  const next = await callTool(def, { ...args, offset: first.structuredContent.nextOffset }, {});
+  assert.equal(next.isError, undefined, next.content[0].text);
+  assert.equal(next.structuredContent.text, example);
+  assert.equal(next.structuredContent.nextOffset, undefined);
+});
+
+test('local inspection retries a rejected Markdown preference once and accepts HTML', async t => {
+  const accepts = [];
+  t.mock.method(globalThis, 'fetch', async (target, options) => {
+    assert.equal(target, url);
+    accepts.push(options.headers.accept);
+    if (accepts.length === 1) return new Response('Unsupported representation', { status: 406 });
+    return new Response('<main><h1>HTML article</h1><p>Public text.</p></main>', {
+      headers: { 'content-type': 'text/html; charset=UTF-8' },
+    });
+  });
+  const result = await callTool(def, { url, engine: 'local', preferMarkdown: true }, {});
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.equal(result.structuredContent.sourceMediaType, 'text/html');
+  assert.match(result.structuredContent.text, /# HTML article\nPublic text\./u);
+  assert.equal(accepts.length, 2);
+  assert.match(accepts[0], /^text\/markdown,/u);
+  assert.match(accepts[1], /^text\/html,/u);
+});
