@@ -284,6 +284,20 @@ On 2026-12-08, `node scripts/compare-web-mcp.mjs --crawl --respect-robots nue` r
 
 CrawlEyes documents opt-in robots handling. Mamba Site Crawler documents it on by default and supports Crawl-delay. Deepcrawl 1.2.0 documents reading robots.txt sitemap declarations only. [CrawlEyes](https://github.com/waiky-github/CrawlEyes) · [Mamba Site Crawler](https://github.com/mambalabsdev/mcp-site-crawler-links-tables) · [Deepcrawl](https://github.com/Soflutionltd/deepcrawl) · [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html)
 
+### Publisher index discovery
+
+Pass `engine: "llms"` to `nue_mcp_map_site` to search a publisher's `llms.txt`. Nue checks for an index under the requested path and then at the origin root when needed. It downloads at most 1 MiB per index, accepts same-origin redirects and file links, and reports the index used in `manifestUrl`. It ranks the URL, title and publisher description. The fixtures verify description-only matches, relative links, deduplication, and rejection of off-origin redirects and links. [llms.txt format](https://llmstxt.org/)
+
+On 2026-12-08, the Cloud run used `limit: 3` with both Nue discovery engines. Exa `web_search_exa` and Parallel `web_search` received the same query with `site:<host>` appended. The comparison checks the first three results on the requested origin and accepts the publisher's Markdown URL for the same page. These three queries were selected to exercise terms present in index descriptions.
+
+| Seed and query | Target page | Nue `llms` | Nue `local` | Exa | Parallel |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `https://developers.cloudflare.com/workers/` · `memory management lifecycle rpc stubs` | [Workers RPC lifecycle](https://developers.cloudflare.com/workers/runtime-apis/rpc/lifecycle/) | 1 | 1 | 1 | 1 |
+| `https://modelcontextprotocol.io/` · `individual MCP specification features Deprecated Removed states` | [MCP feature lifecycle](https://modelcontextprotocol.io/community/feature-lifecycle) | 1 | — | — | 3 |
+| `https://nextjs.org/docs/` · `static dynamic rendering spectrum component` | [Next.js rendering philosophy](https://nextjs.org/docs/app/guides/rendering-philosophy) | 1 | — | 1 | 1 |
+
+The follow-up passed each first-ranked publisher URL to local inspection with `preferMarkdown: true`. All three returned Markdown with the expected passage.
+
 ## Installation and transport checks
 
 Run `node --test test/transport-contract.test.mjs` to check the stdio executable, Streamable HTTP and the Worker transport through the MCP client SDK. Stdio and HTTP expose the same ten Full tools. The Worker exposes nine tools because its deployment does not provide the filesystem checkpoint store used by research. All three expose the local inspection option and return a tool error for an invalid URL.

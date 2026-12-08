@@ -71,6 +71,8 @@ On Node.js, `nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111
 
 With local inspection, set `preferMarkdown: true` to request the publisher's Markdown representation. The response reports `sourceMediaType`, and relative links resolve against `finalUrl`. See the [Markdown reader comparison](docs/web-mcp-comparison.md#publisher-markdown-and-html-fallback).
 
+Use `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` to discover pages from a publisher's `llms.txt`. It ranks URLs, titles and descriptions and reports the index URL. See the [publisher index comparison](docs/web-mcp-comparison.md#publisher-index-discovery).
+
 ## Configuration
 
 | Environment variable | Purpose |
