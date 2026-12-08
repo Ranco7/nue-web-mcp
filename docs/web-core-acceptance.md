@@ -1,5 +1,7 @@
 # Core web MCP acceptance
 
+The next round measured repeated searches over Streamable HTTP and verified four additional section-linked quotations. [Follow-up results and quota table](web-core-followup.md)
+
 Cloud run on 2026-12-08. The two groups contain 16 distinct tasks each. Each group has six linked-body reads, including four X/Fx links, six search queries and four citation checks. The URLs, queries and expected text are in the frozen [fixture manifest](../scripts/web-core-fixtures.mjs) at `54c4994`. These tasks had not been used in the earlier tuning suites. The holdout ran after the ranking patch was frozen at `cf7dadf`.
 
 ## Method
