@@ -164,3 +164,23 @@ test('equivalent encoded fragment spellings still identify the actual reused att
   assert.equal(rows[0].finalUrl,rows[1].finalUrl);
   assert.deepEqual(rows.map(r=>!!r.attempts[0].reusedDocument),[false,true]);
 });
+test('no-store headers release peers before the first response body finishes',async t=>{
+  let second, finish, hits=0;
+  const independent=new Promise(r=>{second=r;});
+  t.mock.method(globalThis,'fetch',async ()=>{
+    if(++hits>1){second(); return new Response('independent response',{headers:{'content-type':'text/plain'}});}
+    return new Response(new ReadableStream({start(controller){
+      finish=()=>{controller.enqueue(new TextEncoder().encode('slow body'));controller.close();};
+    }}),{headers:{'cache-control':'no-store','content-type':'text/plain'}});
+  });
+  const all=call({urls:[base+'#a',base+'#b'],reader:'direct'});
+  let timer;
+  try {
+    await Promise.race([independent,new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(new Error('second publisher read was blocked on a private body')),1000);
+    })]);
+  } finally { clearTimeout(timer); finish(); }
+  const rows=await all;
+  assert.deepEqual(rows.map(r=>r.text),['slow body','independent response']);
+  assert.equal(hits,2);
+});
