@@ -97,6 +97,17 @@ const structuredCases = [
   { id: 'npm-react-metadata', url: 'https://registry.npmjs.org/react/latest',
     expected: { name: 'react', license: 'MIT' } },
 ];
+const jsonLdCases = [
+  { id: 'nasa-hubble-json-ld', url: 'https://science.nasa.gov/mission/hubble/overview/about-hubble/',
+    jsonLd: { type: 'WebPage', id: 'https://science.nasa.gov/mission/hubble/overview/about-hubble/#webpage' },
+    expected: { name: 'About Hubble - NASA Science', inLanguage: 'en-US', datePublished: '2022-10-06T02:56:47-04:00' } },
+  { id: 'vercel-grpc-json-ld', url: 'https://vercel.com/i/grpc-vs-rest', jsonLd: { type: 'TechArticle' },
+    expected: { headline: 'gRPC vs REST: When each protocol fits ', datePublished: '2026-07-23T13:54:16.942Z', dateModified: '2026-07-23T14:01:01.101Z' } },
+  { id: 'w3c-checkbox-json-ld', url: 'https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/', jsonLd: { type: 'WebPage' },
+    expected: { headline: 'Checkbox Pattern', url: 'https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/' } },
+  { id: 'bbc-pancake-json-ld', url: 'https://www.bbcgoodfood.com/recipes/easy-pancakes', jsonLd: { type: 'Recipe' },
+    expected: { name: 'Easy pancakes', cookTime: 'PT20M', prepTime: 'PT10M', totalTime: 'PT30M' } },
+];
 const developerCases = [
   { id: 'requests-issue-5902', type: 'issue',
     query: 'psf/requests#5902 Spanish documentation translation links 404',
@@ -179,12 +190,13 @@ const publicReferenceCases = [
     url: 'https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_undo/',
     evidence: /previous revision|--to-revision/iu },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer', '--public-x', '--pdf', '--markdown', '--legacy-encoding', '--public-references'];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--json-ld', '--developer', '--public-x', '--pdf', '--markdown', '--legacy-encoding', '--public-references'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
 const crawl = selectedSuites[0] === '--crawl';
-const structured = selectedSuites[0] === '--structured';
+const jsonLd = selectedSuites[0] === '--json-ld';
+const structured = selectedSuites[0] === '--structured' || jsonLd;
 const developer = selectedSuites[0] === '--developer';
 const publicX = selectedSuites[0] === '--public-x';
 const pdf = selectedSuites[0] === '--pdf';
@@ -194,7 +206,7 @@ const documentInspection = pdf || markdown || legacyEncoding;
 const prioritizeLinks = !process.argv.includes('--without-query');
 const respectRobots = process.argv.includes('--respect-robots');
 const fixtures = selectedSuites[0] === '--public-references' ? publicReferenceCases :
-  legacyEncoding ? legacyEncodingCases : markdown ? markdownCases : pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+  jsonLd ? jsonLdCases : legacyEncoding ? legacyEncodingCases : markdown ? markdownCases : pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -430,16 +442,19 @@ async function measureStructured(vendor, client, fixture) {
   };
   const name = vendor === 'nue' ? 'nue_mcp_inspect_page' : 'firecrawl_scrape';
   const args = vendor === 'nue'
-    ? { url: fixture.url, engine: 'local', schema, maxChars: 20000, maxOutputChars: 26000 }
-    : { url: fixture.url, objective: 'Extract the requested JSON metadata fields.',
+    ? { url: fixture.url, engine: 'local', schema, maxChars: 20000, maxOutputChars: 26000,
+      ...(fixture.jsonLd && { jsonLd: fixture.jsonLd }) }
+    : { url: fixture.url, objective: fixture.jsonLd
+      ? 'Extract the requested fields from the publisher JSON-LD entity of type ' + fixture.jsonLd.type + '.'
+      : 'Extract the requested JSON metadata fields.',
       formats: [{ type: 'json', schema }] };
   try {
     const payload = payloadOf(await client.callTool({ name, arguments: args }, undefined, { timeout: 25000 }), vendor);
     const fields = (vendor === 'nue' ? payload.fields : payload.json ?? payload.data?.json) ?? {};
-    const verified = vendor === 'nue' ? keys.filter(key => payload.evidence?.some(row =>
-      row.path === '/' + key && payload.text?.slice(row.start, row.end) === row.quote &&
-      JSON.parse(row.quote) === fixture.expected[key],
-    )) : undefined;
+    const verified = vendor === 'nue' ? keys.filter(key => payload.evidence?.some(row => {
+      if (row.path !== '/' + key || payload.text?.slice(row.start, row.end) !== row.quote) return false;
+      try { return JSON.parse(row.quote) === fixture.expected[key]; } catch { return false; }
+    })) : undefined;
     return {
       status: 'ok', expected: keys.length,
       correct: keys.filter(key => fields[key] === fixture.expected[key]).length,

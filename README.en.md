@@ -73,6 +73,8 @@ With local inspection, set `preferMarkdown: true` to request the publisher's Mar
 
 Local inspection reports the text decoder in `sourceEncoding`. The direct reader honors supported HTTP and HTML charset declarations so older pages retain their original characters and links. See the [legacy encoding comparison](docs/web-mcp-comparison.md#legacy-chinese-and-japanese-encodings).
 
+Set `jsonLd: { type: "WebPage" }` in local inspection to read one publisher JSON-LD entity. A supplied `schema` selects literal properties with quotes. See the [JSON-LD comparison](docs/web-mcp-comparison.md#publisher-json-ld-extraction).
+
 For repeated local checks, pass the first response's `validator` as `previousValidator`. An HTTP 304 confirms the publisher's validator matched, and the tool returns empty `text`. See the [conditional revalidation measurements](docs/web-mcp-comparison.md#conditional-document-revalidation).
 
 Use `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` to discover pages from a publisher's `llms.txt`. It ranks URLs, titles and descriptions and reports the index URL. See the [publisher index comparison](docs/web-mcp-comparison.md#publisher-index-discovery).

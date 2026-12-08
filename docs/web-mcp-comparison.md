@@ -213,6 +213,20 @@ Run `node scripts/compare-web-mcp.mjs --structured`. It requests the same strict
 Use `engine: "local"` on `nue_mcp_inspect_page` to fetch source text directly and extract top-level JSON fields, labeled values and simple two-cell field/value rows. It omits a scalar when the source supplies conflicting verified values and returns both alternatives with their quotes. The direct engine supports static text, comparisons with supplied `previousText`, and conditional HTTP checks with `previousValidator`. Content selectors and provider-managed change tracking require the hosted engine. The live suite tests literal JSON metadata. The regression fixtures cover HTML tables, escaped strings and contradictory values.
 
 
+### Publisher JSON-LD extraction
+
+Run `node scripts/compare-web-mcp.mjs --json-ld`. The 2026-12-08 run asked for 12 literal JSON-LD properties across four public pages. The fixtures cover a NASA `WebPage` in a graph, a Vercel `TechArticle`, a W3C `WebPage`, and a `Recipe` from Good Food. The runner checks exact field values, extra fields and quotes whose offsets resolve to matching JSON literals. [NASA Hubble](https://science.nasa.gov/mission/hubble/overview/about-hubble/) · [Vercel gRPC vs REST](https://vercel.com/i/grpc-vs-rest) · [W3C checkbox](https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/) · [Good Food pancakes](https://www.bbcgoodfood.com/recipes/easy-pancakes)
+
+| Reader | Exact fields | Extra fields | Verified field offsets |
+| --- | ---: | ---: | ---: |
+| Nue ordinary local inspection at `5250e05` | 0/12 | 0 | 0/12 |
+| Nue local JSON-LD selection | 12/12 | 0 | 12/12 |
+| Firecrawl anonymous JSON scrape | —, first call rate limited | — | — |
+
+All four returned entity spans also matched the exact substring of the decoded HTTP response.
+
+Pass `engine: "local"` and `jsonLd: { type: "WebPage" }` to `nue_mcp_inspect_page` to select a declared entity. Supply its exact `@id` or `url` as `jsonLd.id` when several nodes have the same type. The selector reads inline JSON-LD and standalone `application/ld+json` documents, including top-level objects, arrays and direct `@graph` nodes. It compares declared type strings and treats contexts and references as literal data. The returned `text` is the selected JSON, and `jsonLdSource` locates it in the decoded response. Field quote offsets refer to the selected JSON. The regression fixtures verify ambiguous selection, escaped literal values, and a field after the usual extraction section boundary. [JSON-LD 1.1](https://www.w3.org/TR/json-ld11/) · [Firecrawl scrape formats](https://docs.firecrawl.dev/api-reference/endpoint/scrape)
+
 ### Conditional document revalidation
 
 Call `nue_mcp_inspect_page` with `engine: "local"`, then pass the returned `validator` as `previousValidator` on a subsequent call. Nue prefers an ETag and uses a Last-Modified date when the response has no usable ETag. It sends the conditional header only to the saved URL with the same Markdown preference. HTTP 304 returns empty `text` and identifies the check in `changes.basis`. An HTTP 200 returns a normal inspection result, with a text diff if the caller supplies `previousText`. The validator tracks a publisher representation at the precision of the selected HTTP header. [HTTP 304](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/304) · [RFC 9110 conditional requests](https://www.rfc-editor.org/rfc/rfc9110.html#name-conditional-requests)
