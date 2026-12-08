@@ -87,4 +87,44 @@ const holdout = {
   ],
 };
 
-export const sets = { tune, holdout };
+// Frozen before the follow-up changes. The same search is also issued a second
+// time for every provider to measure a follow-up within the same MCP session.
+const followup = {
+  read: [
+    { id: 'four-years', kind: 'x', post: '266031293945503744', url: 'https://x.com/BarackObama/status/266031293945503744',
+      anchors: ['Four more years.'] },
+    { id: 'mandela-quote', kind: 'x', post: '896523232098078720', url: 'https://fixupx.com/BarackObama/status/896523232098078720',
+      anchors: ['No one is born hating another person', 'the color of his skin or his background or his religion'] },
+    { id: 'teton-sunset', kind: 'x', post: '463440424141459456', url: 'https://api.fxtwitter.com/2/status/463440424141459456',
+      anchors: ["Sunsets don't get much better than this one", '@GrandTetonNPS'] },
+    { id: 'oscars-photo', kind: 'x', post: '440322224407314432', url: 'https://x.com/i/status/440322224407314432',
+      anchors: ["If only Bradley's arm was longer.", 'Best photo ever.'] },
+    { id: 'gzip-format', kind: 'web', url: 'https://www.rfc-editor.org/rfc/rfc1952.txt',
+      anchors: ['GZIP file format specification version 4.3', 'independent of CPU type, operating system, file system'] },
+    { id: 'rep-format', kind: 'web', url: 'https://www.rfc-editor.org/rfc/rfc9309.txt',
+      anchors: ['Robots Exclusion Protocol', 'These rules are not a form of access authorization.'] },
+  ],
+  search: [
+    { id: 'rust-vecdeque', query: 'Rust standard library VecDeque struct documentation for make_contiguous',
+      url: 'https://doc.rust-lang.org/std/collections/struct.VecDeque.html',
+      aliases: ['https://doc.rust-lang.org/std/collections/vec_deque/struct.VecDeque.html'] },
+    { id: 'go-work-file', query: 'Go official go.work file reference for use and replace directives',
+      url: 'https://go.dev/ref/mod' },
+    { id: 'python-toposort', query: 'Python standard library graphlib documentation for TopologicalSorter prepare and get_ready',
+      url: 'https://docs.python.org/3/library/graphlib.html', versions: true },
+    { id: 'sqlite-online-backup', query: 'SQLite Online Backup API documentation for backing up a running database',
+      url: 'https://sqlite.org/backup.html' },
+  ],
+  cite: [
+    { id: 'no-store', url: 'https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.5',
+      quote: 'This directive applies to both private and shared caches.' },
+    { id: 'unprocessable', url: 'https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.21',
+      quote: 'but it was unable to process the contained instructions.' },
+    { id: 'gzip-multi-member', url: 'https://docs.python.org/3/library/gzip.html#gzip.decompress', versions: true,
+      quote: 'This function is capable of decompressing multi-member gzip data (multiple gzip blocks concatenated together).' },
+    { id: 'kernel-file-max', url: 'https://docs.kernel.org/admin-guide/sysctl/fs.html#file-max-file-nr',
+      quote: 'of error messages about running out of file handles, you might want to increase this limit.' },
+  ],
+};
+
+export const sets = { tune, holdout, followup };

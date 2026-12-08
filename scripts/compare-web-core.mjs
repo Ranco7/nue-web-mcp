@@ -6,6 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { EnvHttpProxyAgent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { decodeEntities } from '../lib/html-extraction.mjs';
+import { startHttpServer } from '../lib/http.mjs';
 import { createServer } from '../lib/server.mjs';
 import { sets } from './web-core-fixtures.mjs';
 
@@ -13,7 +14,7 @@ const [split, ...options] = process.argv.slice(2);
 const urlOnly = options.includes('--cite-url-only');
 const requested = options.filter(value => value !== '--cite-url-only');
 const phase = sets[split];
-if (!phase || !['tune', 'holdout'].includes(split)) throw Error('Use tune or holdout, followed by optional vendor names');
+if (!phase || !Object.hasOwn(sets, split)) throw Error('Use tune, holdout or followup, followed by optional vendor names');
 const vendors = ['nue', 'exa', 'parallel', 'firecrawl'];
 const selected = requested.length ? [...new Set(requested)] : vendors;
 if (selected.some(name => !vendors.includes(name))) throw Error('Unknown vendor');
@@ -96,7 +97,7 @@ function firstSource(vendor, data) {
 function pageParts(vendor, task, data) {
   if (vendor === 'exa') return exaSources(data);
   if (vendor === 'nue') {
-    if (task === 'read' || urlOnly) return [{ url: data.metadata?.finalUrl ?? data.url, text: data.text, reader: data.metadata?.extractor }];
+    if (task === 'read' || urlOnly || split === 'followup') return [{ url: data.metadata?.finalUrl ?? data.url, text: data.text, reader: data.metadata?.extractor }];
     const row = data.results?.[0];
     if (row?.error) throw Error(row.error);
     return (row?.passages ?? []).map(p => ({ url: row.finalUrl ?? row.url, text: p.text, reader: row.reader, scope: row.passageScope?.kind }));
@@ -162,7 +163,10 @@ function measure(vendor, task, data, fixture) {
 const sequence = [];
 for (let index = 0; index < Math.max(...Object.values(phase).map(rows => rows.length)); index++) {
   for (const task of urlOnly ? ['cite'] : ['read', 'search', 'cite']) {
-    if (phase[task][index]) sequence.push([task, phase[task][index]]);
+    const fixture = phase[task][index];
+    if (!fixture) continue;
+    sequence.push([task, fixture]);
+    if (split === 'followup' && task === 'search') sequence.push([task, fixture, true]);
   }
 }
 const proxy = process.env.NUE_COMPARE_PROXY === '1' ? new EnvHttpProxyAgent() : undefined;
@@ -170,17 +174,24 @@ const previousDispatcher = getGlobalDispatcher();
 if (proxy) setGlobalDispatcher(proxy);
 const context = new AsyncLocalStorage();
 const originalFetch = globalThis.fetch;
+let loopbackCase;
 globalThis.fetch = (...args) => {
-  const active = context.getStore();
+  const active = loopbackCase ?? context.getStore();
   if (active) active.fetches++;
   return originalFetch(...args);
 };
 
 async function run(vendor) {
   const client = new Client({ name: 'nue-core-comparison', version: '1.0.0' });
-  let server, initializationError;
+  let server, service, initializationError;
   try {
-    if (vendor === 'nue') {
+    if (vendor === 'nue' && split === 'followup') {
+      service = await startHttpServer({ host: '127.0.0.1', port: 0, authToken: '', toolset: 'full', apiKey: '',
+        fetch: proxy ? { dispatcher: proxy } : {} });
+      await client.connect(new StreamableHTTPClientTransport(new URL(service.url), {
+        fetch: (input, init) => originalFetch(input, { ...init, dispatcher: previousDispatcher }),
+      }));
+    } else if (vendor === 'nue') {
       server = createServer({ toolset: 'full', apiKey: '', fetch: proxy ? { dispatcher: proxy } : {} });
       const [local, remote] = InMemoryTransport.createLinkedPair();
       await server.connect(remote);
@@ -198,35 +209,41 @@ async function run(vendor) {
   }
   const blocked = new Map();
   try {
-    for (const [task, fixture] of sequence) {
+    for (const [task, fixture, repeat] of sequence) {
       const identity = { split, vendor, task, id: fixture.id,
-        ...(urlOnly && { input: 'url' }), ...(fixture.kind && { kind: fixture.kind }) };
+        ...(repeat && { repeat: true }), ...((urlOnly || (split === 'followup' && task === 'cite')) && { input: 'url' }), ...(fixture.kind && { kind: fixture.kind }) };
       const operation = task === 'search' ? 'search' : 'read';
       const reason = initializationError ?? blocked.get(operation);
       if (reason) {
         console.log(JSON.stringify({ ...identity, status: reason + '_skipped', calls: 0 }));
         continue;
       }
-      const [name, args] = urlOnly ? toolsFor(vendor, 'read', { url: fixture.url }) : toolsFor(vendor, task, fixture);
+      const [name, args] = identity.input === 'url' ? toolsFor(vendor, 'read', { url: fixture.url }) : toolsFor(vendor, task, fixture);
       const observed = { fetches: 0 };
+      if (service) loopbackCase = observed;
       const start = performance.now();
       let result, elapsedMs;
       try {
         const call = () => client.callTool({ name, arguments: args }, undefined, { timeout });
         const reply = await (vendor === 'nue' ? context.run(observed, call) : call());
-        elapsedMs = Math.round(performance.now() - start);
+        elapsedMs = Number((performance.now() - start).toFixed(3));
         result = { status: 'completed', ...measure(vendor, task, payload(reply, vendor), fixture) };
       } catch (error) {
         const status = rateState(error);
         result = { status, ...(!['quota', 'auth'].includes(status) && { error: error.message.slice(0, 250) }) };
         if (['quota', 'auth'].includes(status)) blocked.set(operation, status);
       }
-      console.log(JSON.stringify({ ...identity, calls: 1, elapsedMs: elapsedMs ?? Math.round(performance.now() - start),
+      loopbackCase = undefined;
+      console.log(JSON.stringify({ ...identity, calls: 1, elapsedMs: elapsedMs ?? Number((performance.now() - start).toFixed(3)),
         ...(vendor === 'nue' && observed), ...result }));
     }
   } finally {
     await client.close();
     await server?.close();
+    if (service) {
+      service.server.closeAllConnections();
+      await new Promise(resolve => service.server.close(resolve));
+    }
   }
 }
 
