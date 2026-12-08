@@ -122,6 +122,24 @@ An 11-case before-and-after check shared upstream responses between the previous
 
 The additional competitor calls covered all six search cases on Parallel and Firecrawl. Parallel put all six references first after documented URL aliases were counted. Firecrawl put five references first. Exa completed four search cases before a quota response, with three first-place hits. These sample runs cover documentation tasks and have different anonymous quota conditions.
 
+### Twelve public reference lookups
+
+Run `node scripts/compare-web-mcp.mjs --public-references nue exa parallel firecrawl tavily reference`. The suite uses four public agency pages, four standards or registry pages, and four developer references. It checks the first five search results for the expected publisher page and the first 12,000 read characters for a source phrase. It accepts verified URL aliases and keeps the NIST constant selector when scoring its legacy CGI URL. For text comparisons, it removes link wrappers, simple bold markup and inline code delimiters after applying the character limit. The structure checks in other suites still use the original returned formatting. [NASA Hubble overview](https://science.nasa.gov/mission/hubble/overview/about-hubble/) · [NIST CODATA](https://physics.nist.gov/cgi-bin/cuu/Value?c) · [IANA link registry](https://www.iana.org/assignments/link-relations) · [Go 1.22 notes](https://go.dev/doc/go1.22)
+
+| Reader or search server | Target at rank 1 | Target in first 5 | Reading checks matched |
+| --- | ---: | ---: | ---: |
+| Nue before changes (`f9a2dd5`) | 10/12 | 12/12 | 12/12 |
+| Nue after changes | 12/12 | 12/12 | 12/12 |
+| Exa anonymous | 12/12 | 12/12 | 2/2 completed, third call rate limited |
+| Parallel anonymous | 10/12 | 12/12 | 12/12 |
+| Firecrawl anonymous | — | — | First search and read both rate limited |
+| Tavily anonymous | — | — | Authorization required at initialization |
+| Fetch reference server | — | — | 7/7 completed, five timeouts |
+
+The 2026-12-08 live runs used the same fixture URLs. The Parallel follow-up confirmed the NOAA statistic in bold text. The amended scorer removes those markers for every reader. Exact publisher-page rank describes the 12 lookup tasks. Other pages may supply useful evidence about the same subject.
+
+A separate before-and-after check reused the same captured provider replies across all 12 queries. The first-place count rose from 10 to 12, with both versions finding all targets in the top five. The Archives transcript moved from second to first after merging its verified apex and www URLs. The NASA overview moved from fourth to first when the query named the publisher and the exact page title. A title match gets the existing bounded reference preference. Four cases initially repeated the target in separate slots. Each used one slot after the change. The alias tests preserve distinct National Archives sections, PostgreSQL editions and NIST selectors. [National Archives transcript](https://www.archives.gov/founding-docs/constitution-transcript) · [PostgreSQL UPDATE](https://www.postgresql.org/docs/current/sql-update.html) · [RFC 9309](https://datatracker.ietf.org/doc/html/rfc9309) · [kubectl rollout undo](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_undo/)
+
 ### Official command references during search outages
 
 An explicit unversioned Git or npm command documentation query can make one direct reference read when the normal search providers produce no matching URL. The fallback checks publisher, path, title and page content. It respects the remaining search deadline, spends at most 2.2 seconds and reports the direct read alongside provider attempts. It applies to automatic search without explicit provider, domain, date or edition constraints. The npm lookup uses the v12 documentation branch.

@@ -50,3 +50,31 @@ test('localized MDN redirects and RFC representation links retain one identity p
     .map(url => ({ url, title: url })) }]);
   assert.deepEqual(describeGroups(groups).map(row => row.url), [...aliases.map(pair => pair[0]), ...unique]);
 });
+
+test('verified public reference aliases preserve editions and section anchors', () => {
+  const transcript = 'https://www.archives.gov/founding-docs/constitution-transcript';
+  const apex = transcript.replace('www.', '');
+  const nist = 'https://physics.nist.gov';
+  const c = nist + '/cuu/Constants/Value/c.html';
+  const h = nist + '/cuu/Constants/Value/h.html';
+  const rfc = 'https://www.rfc-editor.org/rfc/rfc9309.txt';
+  const datatracker = 'https://datatracker.ietf.org/doc/html/rfc9309.txt';
+  const postgres = 'https://www.postgresql.org/docs/current/sql-update.html';
+  const kubectl = 'https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_undo/';
+  const aliases = [
+    [transcript, apex],
+    [c, nist + '/cgi-bin/cuu/Value?c'],
+    [h, nist + '/cgi-bin/cuu/Value?h'],
+    [rfc, datatracker],
+    [postgres, postgres.replace('www.', '')],
+    [kubectl, kubectl.slice(0, -1)],
+  ];
+  const distinct = [apex + '#article-2', nist + '/cgi-bin/cuu/Value?e', datatracker + '#section-2',
+    postgres.replace('/current/', '/17/'), kubectl + '#examples'];
+  const groups = groupResults([{ key: 'fixture', results: [...aliases.flat(), ...distinct]
+    .map(url => ({ url, title: url })) }]);
+  assert.deepEqual(describeGroups(groups).map(({ url, alternateUrls }) => [url, alternateUrls]), [
+    ...aliases.map(([url, alternate]) => [url, [alternate]]),
+    ...distinct.map(url => [url, undefined]),
+  ]);
+});

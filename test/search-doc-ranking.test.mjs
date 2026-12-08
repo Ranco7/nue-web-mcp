@@ -45,3 +45,21 @@ test('localized MDN lookups prefer the named reference page within the requested
   const result = rank('MDN Fetch API documentation en français', [guide, root, english]);
   assert.deepEqual(result, [root, guide, english]);
 });
+
+test('a lookup naming a publisher and exact page title can offset an extra provider vote', () => {
+  const target = { url: 'https://oceanservice.noaa.gov/facts/oceanwater.html',
+    title: 'How much water is in the ocean? - NOAA Ocean Service' };
+  const related = { url: 'https://oceanservice.noaa.gov/facts/oceanwatercycle.html',
+    title: 'Water cycle - NOAA Ocean Service' };
+  const otherSite = { url: 'https://example.org/oceanwater.html', title: target.title };
+  const groups = groupResults([
+    { key: 'a', results: [target, related, otherSite] },
+    { key: 'b', results: [related] },
+  ]);
+  const query = 'NOAA How much water is in the ocean public reference';
+  assert.equal(rankGroups(groups, 3, { profile: retrievalProfile(query) }).results[0].url, target.url);
+  const comparison = 'NOAA How much water is in the ocean versus water on land';
+  assert.equal(rankGroups(groups, 3, { profile: retrievalProfile(comparison) }).results[0].url, related.url);
+  const withoutPublisher = 'How much water is in the ocean';
+  assert.equal(rankGroups(groups, 3, { profile: retrievalProfile(withoutPublisher) }).results[0].url, related.url);
+});

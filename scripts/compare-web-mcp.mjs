@@ -152,7 +152,34 @@ const legacyEncodingCases = [
   { id: 'asahi-iso-2022-jp', url: 'https://www.asahi-net.or.jp/~sd5a-ucd/essay/htmlcharset.html',
     evidence: /文字符号化方法を記したMETA宣言|META情報を持つことが出来ません/iu },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer', '--public-x', '--pdf', '--markdown', '--legacy-encoding'];
+const publicReferenceCases = [
+  { id: 'nasa-hubble-orbit', query: 'NASA About Hubble Space Telescope distance above Earth’s surface',
+    url: 'https://science.nasa.gov/mission/hubble/overview/about-hubble/', evidence: /Orbiting 300 miles.{0,20}483 km/iu },
+  { id: 'iana-time-zones', query: 'IANA Time Zone Database history of local time and release downloads',
+    url: 'https://www.iana.org/time-zones', evidence: /history of local time/iu },
+  { id: 'rust-oncelock', query: 'Rust standard library OnceLock synchronization primitive initialized only once',
+    url: 'https://doc.rust-lang.org/std/sync/struct.OnceLock.html', evidence: /written to only once|thread-safe OnceCell/iu },
+  { id: 'nist-speed-of-light', query: 'NIST CODATA speed of light in vacuum exact numerical value',
+    url: 'https://physics.nist.gov/cgi-bin/cuu/Value?c', evidence: /299\s*792\s*458/u },
+  { id: 'w3c-checkbox-keyboard', query: 'W3C ARIA APG checkbox keyboard interaction space changes checked state',
+    url: 'https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/', evidence: /Space.{0,80}changes the state/iu },
+  { id: 'go-122-loop', query: 'Go 1.22 release notes loop variables allocated per iteration',
+    url: 'https://go.dev/doc/go1.22', evidence: /each iteration(?: of the loop)? creates new variables/iu },
+  { id: 'archives-senate', query: 'US National Archives Constitution transcript Article I Senate age and citizenship qualifications',
+    url: 'https://www.archives.gov/founding-docs/constitution-transcript', evidence: /nine Years a Citizen/iu },
+  { id: 'iana-canonical-link', query: 'IANA link relation type registry canonical preferred version of a resource',
+    url: 'https://www.iana.org/assignments/link-relations', evidence: /preferred version of a resource/iu },
+  { id: 'postgres-update-returning', query: 'PostgreSQL UPDATE SQL command RETURNING updated rows official documentation',
+    url: 'https://www.postgresql.org/docs/current/sql-update.html', evidence: /each row actually updated/iu },
+  { id: 'noaa-ocean-water', query: 'NOAA Ocean Service how much of Earth’s water is in the ocean',
+    url: 'https://oceanservice.noaa.gov/facts/oceanwater.html', evidence: /97(?: percent|%) of Earth[’']s water is in the ocean/iu },
+  { id: 'rfc-9309-group', query: 'RFC 9309 definition of a robots exclusion protocol group user-agent lines rules',
+    url: 'https://www.rfc-editor.org/rfc/rfc9309.txt', evidence: /one or more user-agent lines.{0,60}one or more rules/iu },
+  { id: 'k8s-rollout-undo', query: 'Kubernetes kubectl rollout undo command reference restore a specific deployment revision',
+    url: 'https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_undo/',
+    evidence: /previous revision|--to-revision/iu },
+];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer', '--public-x', '--pdf', '--markdown', '--legacy-encoding', '--public-references'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
@@ -166,7 +193,8 @@ const legacyEncoding = selectedSuites[0] === '--legacy-encoding';
 const documentInspection = pdf || markdown || legacyEncoding;
 const prioritizeLinks = !process.argv.includes('--without-query');
 const respectRobots = process.argv.includes('--respect-robots');
-const fixtures = legacyEncoding ? legacyEncodingCases : markdown ? markdownCases : pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+const fixtures = selectedSuites[0] === '--public-references' ? publicReferenceCases :
+  legacyEncoding ? legacyEncodingCases : markdown ? markdownCases : pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -226,6 +254,10 @@ const verifiedAliases = new Map([
   ['developer.mozilla.org/en/docs/Web/HTTP/Status/429', 'developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429'],
   ['docs.github.com/en/get-started/quickstart/fork-a-repo', 'docs.github.com/en/pull-requests/how-tos/work-with-forks/fork-a-repo'],
   ['docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo', 'docs.github.com/en/pull-requests/how-tos/work-with-forks/fork-a-repo'],
+  ['science.nasa.gov/mission/hubble/overview', 'science.nasa.gov/mission/hubble/overview/about-hubble'],
+  ['nasa.gov/mission_pages/hubble/about', 'science.nasa.gov/mission/hubble/overview/about-hubble'],
+  ['iana.org/assignments/link-relations/link-relations.xhtml', 'iana.org/assignments/link-relations'],
+  ['physics.nist.gov/cuu/Constants/Value/c.html', 'physics.nist.gov/cgi-bin/cuu/Value?c'],
 ]);
 
 function normalizeUrl(raw) {
@@ -237,14 +269,18 @@ function normalizeUrl(raw) {
   if (host === 'docs.npmjs.com') path = path.replace(/^\/cli\/(?:v\d+\/)?commands\/npm-ci$/u, '/cli/v11/commands/npm-ci');
   if (host === 'developer.mozilla.org')
     path = path.replace(/^\/en-US\/docs\/Web\/HTTP\/Status\/(401|429|503)$/u, '/en-US/docs/Web/HTTP/Reference/Status/$1');
-  if (/^(?:rfc-editor\.org|ietf\.org|datatracker\.ietf\.org)$/u.test(host) &&
-      /^\/(?:rfc|info|doc(?:\/html)?|ietf-ftp\/rfc)\/rfc0*20(?:\.(?:txt|html|pdf))?$/u.test(path))
-    return 'rfc-editor.org/rfc/rfc20.txt';
+  if (/^(?:rfc-editor\.org|ietf\.org|datatracker\.ietf\.org)$/u.test(host)) {
+    const rfc = host === 'datatracker.ietf.org'
+      ? /^\/doc\/(?:html\/rfc0*(20|9309)(?:\.(?:txt|html))?|rfc0*(20|9309))$/u.exec(path)
+      : /^\/(?:rfc|info|ietf-ftp\/rfc)\/rfc0*(20|9309)(?:\.(?:txt|html|pdf))?$/u.exec(path);
+    if (rfc) return 'rfc-editor.org/rfc/rfc' + (rfc[1] ?? rfc[2]) + '.txt';
+  }
   if (host === 'developer.mozilla.org') {
     if (/^\/zh-cn\/docs\/web\/css\/display$/iu.test(path)) path = '/zh-CN/docs/Web/CSS/Reference/Properties/display';
     path = path.replace(/^\/fr-FR\/docs\//iu, '/fr/docs/');
   }
   const key = host + path;
+  if (key === 'physics.nist.gov/cgi-bin/cuu/Value') return key + url.search;
   return verifiedAliases.get(key) ?? key;
 }
 
@@ -428,7 +464,9 @@ async function measure(vendor, config, client, task, fixture) {
         results: ranked };
     }
     const prefix = config.text(payload)?.slice(0, contentBudget) ?? '';
-    const body = prefix.replace(/\[([^\]\n]*)\]\(https?:\/\/[^)\n]+\)/gu, '$1').replace(/`/gu, '').replace(/\s+/gu, ' ').trim();
+    const body = prefix.replace(/\[([^\]\n]*)\]\(https?:\/\/[^)\n]+\)/gu, '$1')
+      .replace(/\*\*([^*\r\n]+)\*\*|__([^_\r\n]+)__/gu, '$1$2')
+      .replace(/`/gu, '').replace(/\s+/gu, ' ').trim();
     return { status: body ? 'ok' : 'empty', evidence: fixture.evidence.test(body), chars: body.length,
       ...(vendor === 'nue' ? { reader: longEvidence ? payload.results?.[0]?.reader : payload.metadata?.extractor } : {}),
       ...(vendor === 'nue' && longEvidence ? { scope: payload.results?.[0]?.passageScope } : {}),
