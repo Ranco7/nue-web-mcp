@@ -90,3 +90,14 @@ test('an MDN reference query can prefer a named property over an API overview', 
   const general = retrievalProfile('Compare MDN documentation and another overview of IntersectionObserver rootMargin property');
   assert.equal(rankGroups(groups, 3, { profile: general }).results[0].url, alternate.url);
 });
+
+test('named file references and rendered source listings respect a documentation lookup', () => {
+  const go = ['https://go.dev/ref/mod', 'https://go.dev/doc/modules/gomod-ref'];
+  const groups = groupResults([{ key: 'a', results: go.map((url, i) => ({
+    url, title: ['Go Modules Reference', 'go.mod file reference'][i],
+  })) }]);
+  assert.equal(rankGroups(groups, 2, { profile: retrievalProfile('Go official go.mod file reference') }).results[0].url, go[1]);
+  const rust = ['https://doc.rust-lang.org/src/alloc/vec.rs.html', 'https://doc.rust-lang.org/alloc/vec/struct.Vec.html'];
+  assert.equal(rank('Rust Vec documentation', rust)[0], rust[1]);
+  assert.equal(rank('Rust Vec source code', rust)[0], rust[0]);
+});

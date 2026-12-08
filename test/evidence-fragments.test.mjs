@@ -74,3 +74,45 @@ test('bounded MCP output keeps the resolved scope alongside evidence', async (t)
   assert.equal(row.passageScope.kind, 'fragment');
   assert.ok(row.passages.some(passage => passage.text.includes(actual)));
 });
+
+test('fetch opens a section and keeps source paging and Lite archive offsets absolute', async t => {
+  const u = url + '#selected';
+  const html = '<main><p>' + 'Intro text. '.repeat(2800) +
+    '</p><h2 id="selected">Selected</h2><p>' + 'Check this 🌕. '.repeat(220) + '</p></main>';
+  t.mock.method(globalThis, 'fetch', async () => new Response(html, { headers: { 'content-type': 'text/html' } }));
+  const fetchTool = mode => getTools(mode).find(tool => tool.name === 'nue_mcp_fetch');
+  const read = async (mode, args) => {
+    const reply = await callTool(fetchTool(mode), { url: u, ...args });
+    assert.equal(reply.isError, undefined, reply.content[0].text);
+    return reply.structuredContent;
+  };
+  const all = (await read('full', { maxChars: 100000, maxOutputChars: 100000, offset: 0 })).text;
+  const first = await read('full', { maxChars: 1000 });
+  const start = first.metadata.textStart;
+  assert.ok(start > 24000);
+  assert.equal(first.text, all.slice(start, start + 1000));
+  const next = await read('full', { offset: first.metadata.nextOffset, maxChars: 1000 });
+  assert.equal(next.text, all.slice(start + first.text.length, start + first.text.length + next.text.length));
+  for (const args of [{ url: url + '#missing' }, { offset: 0 }]) {
+    const part = await read('full', { ...args, maxChars: 1000 });
+    assert.equal(part.text, all.slice(0, 1000));
+  }
+  const raw = await read('full', { format: 'raw', maxChars: 1000 });
+  assert.equal(raw.text, html.slice(0, 1000));
+  const lite = await read('lite', {});
+  assert.equal(lite.metadata.textStart, start);
+  assert.equal(lite.text, all.slice(start, start + lite.text.length));
+  const output = getTools('full').find(tool => tool.name === 'nue_mcp_read_output');
+  const archive = await callTool(output, { id: lite.continuation.id, maxOutputChars: 100000 });
+  assert.equal(JSON.parse(archive.structuredContent.text).text, all);
+});
+
+test('legacy RFC numbered headings require the matching publisher, RFC number and a unique section', async () => {
+  const { evidenceRegion } = await import('../lib/passages.mjs');
+  const u = 'https://www.rfc-editor.org/rfc/rfc1234.html#section-12.1';
+  const doc = '```\nRequest for Comments: 1234\n12.1.  Cached information . . . . 13\n' +
+    '12.1.  Cached information\nQuoted text.\n12.2.  Requests\nNext topic.\n```';
+  assert.equal(evidenceRegion(doc, u).text, '12.1.  Cached information\nQuoted text.\n');
+  for (const [text, link] of [[doc, u.replace('1234', '1256')], [doc, u.replace('www.rfc-editor.org', 'example.org')],
+    [doc + '\n12.1.  Duplicate heading', u]]) assert.equal(evidenceRegion(text, link).kind, 'first_window');
+});
