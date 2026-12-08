@@ -128,3 +128,56 @@ test('a query prioritizes relevant paths without jumping a depth or extending th
   assert.equal(preview.remaining, 1);
   assert.equal(preview.stopReason, 'page_limit');
 });
+
+test('robots rules exclude disallowed links and redirect destinations before requesting them', async t => {
+  const rules = 'User-agent: *\nDisallow: /\n\nUser-agent: Nue-Web-MCP\nDisallow: /docs/private\n' +
+    'Allow: /docs/private/public$\nDisallow: /docs/download?*\nDisallow: /docs/%C3%A9xample\n\n' +
+    'User-agent: nue-web-mcp\nDisallow: /docs/archive/*/draft$\n';
+  const docs = origin + '/docs';
+  const redirect = docs + '/alias';
+  const allowed = docs + '/private/public';
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push(url);
+    assert.match(options.headers['user-agent'], /^nue-web-mcp\//);
+    if (url === origin + '/robots.txt') return new Response(rules, { headers: { 'content-type': 'text/plain' } });
+    if (url === docs) return html('<main><a href="/docs/private">Restricted</a><a href="/docs/private/public">Allowed</a>' +
+      '<a href="/docs/download?file=1">Download</a><a href="/docs/éxample">Encoded</a>' +
+      '<a href="/docs/archive/issue/draft">Draft</a><a href="/docs/alias">Alias</a></main>');
+    if (url === redirect) return new Response(null, { status: 302, headers: { location: '/docs/private' } });
+    assert.equal(url, allowed);
+    return html('<main><p>Allowed page.</p></main>');
+  });
+  const crawl = await connect(t, 'fixture-key');
+  const result = await crawl({ respectRobots: true });
+  assert.equal(result.engine, 'local');
+  assert.equal(result.attempted, 3);
+  assert.deepEqual(result.robots, { status: 'applied', disallowed: 4 });
+  assert.deepEqual(requests, [origin + '/robots.txt', docs, allowed, redirect]);
+  assert.match(result.results.at(-1).error, /Redirect disallowed by robots.txt/);
+});
+
+test('local robots reporting distinguishes missing, denied and unavailable policies', async t => {
+  const requested = [];
+  let mode = 'none';
+  t.mock.method(globalThis, 'fetch', async url => {
+    requested.push(url);
+    if (!url.endsWith('/robots.txt')) return html('<main><p>Public docs.</p></main>');
+    if (mode === 'none') return new Response(null, { status: 404 });
+    if (mode === 'error') return new Response(null, { status: 503 });
+    return new Response('User-agent: *\nDisallow: /docs', { headers: { 'content-type': 'text/plain' } });
+  });
+  const crawl = await connect(t, '');
+  const missing = await crawl({ respectRobots: true });
+  assert.equal(missing.robots.status, 'missing');
+  assert.equal(missing.attempted, 1);
+  mode = 'error';
+  const unavailable = await crawl({ respectRobots: true });
+  assert.equal(unavailable.stopReason, 'robots_unavailable');
+  assert.equal(unavailable.attempted, 0);
+  mode = 'denied';
+  const denied = await crawl({ respectRobots: true });
+  assert.equal(denied.stopReason, 'robots_denied');
+  assert.equal(denied.attempted, 0);
+  assert.equal(requested.filter(url => url === seed).length, 1);
+});

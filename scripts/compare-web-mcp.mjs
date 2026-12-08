@@ -133,6 +133,7 @@ const structured = selectedSuites[0] === '--structured';
 const developer = selectedSuites[0] === '--developer';
 const publicX = selectedSuites[0] === '--public-x';
 const prioritizeLinks = !process.argv.includes('--without-query');
+const respectRobots = process.argv.includes('--respect-robots');
 const fixtures = publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
@@ -256,7 +257,7 @@ async function measureCrawl(vendor, config, client, fixture) {
   };
   let calls = 0;
   const rows = [];
-  let attempted, stopReason;
+  let attempted, stopReason, robots;
   const batchRead = ['exa', 'parallel', 'tavily'].includes(vendor);
   const strategy = vendor === 'nue' ? (prioritizeLinks ? 'query-guided crawl' : 'document-order crawl')
     : batchRead ? 'site search and batch read' : 'site search and individual reads';
@@ -269,9 +270,11 @@ async function measureCrawl(vendor, config, client, fixture) {
       const result = await invoke('nue_mcp_crawl_site', {
         url: fixture.url, pathPrefix: prefix, engine: 'local', limit: 3, depth: 1, maxChars: 500,
         ...(prioritizeLinks ? { query: fixture.query } : {}),
+        ...(respectRobots && { respectRobots }),
       });
       attempted = result.attempted;
       stopReason = result.stopReason;
+      robots = result.robots;
       for (const row of result.results)
         rows.push({ url: row.finalUrl ?? row.url, readable: row.text?.trim().length >= 80 });
     } else {
@@ -308,7 +311,7 @@ async function measureCrawl(vendor, config, client, fixture) {
     return {
       status: rows.length ? 'ok' : 'empty',
       strategy,
-      calls, attempted, stopReason,
+      calls, attempted, stopReason, robots,
       targetRead: rows.some(row => row.readable && normalizeUrl(row.url) === normalizeUrl(fixture.target)),
       rows,
     };
@@ -401,7 +404,7 @@ async function measure(vendor, config, client, task, fixture) {
   }
 }
 
-const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && arg !== '--without-query');
+const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && !['--without-query', '--respect-robots'].includes(arg));
 const names = selected.length ? selected : developer || publicX ? ['nue', 'exa', 'parallel']
   : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');

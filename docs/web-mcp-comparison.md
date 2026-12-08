@@ -228,6 +228,15 @@ Exa and Parallel use one scoped search followed by one batch read of up to three
 The W3C target was the new hit. Query guidance moved the Decision Tree ahead of generic links at the same depth. Nue also reports candidate page attempts and the stop reason, including in compact replies. The timings describe one Cloud run through its configured proxy.
 
 
+
+### Site access rules
+
+Pass `respectRobots: true` to `nue_mcp_crawl_site` to use the local engine with same-origin `robots.txt` rules. The crawler checks the seed, the candidate frontier and redirect destinations before issuing their page requests. It selects the named agent groups when present and otherwise uses the wildcard groups. Missing policies (404 or 410) are reported separately. The crawl stops when the policy is inaccessible, invalid or exceeds the configured read limits. It reports the number of distinct disallowed candidates and does not count the policy request against the page budget. The check covers Allow and Disallow path directives with wildcards and end anchors. It does not implement Crawl-delay.
+
+On 2026-12-08, `node scripts/compare-web-mcp.mjs --crawl --respect-robots nue` recovered all three MDN, GitHub Docs and W3C targets with their published rules active. Those specific targets were allowed. Fixtures additionally verify exclusions before network requests, including when an allowed URL redirects to a disallowed path.
+
+CrawlEyes documents opt-in robots handling. Mamba Site Crawler documents it on by default and supports Crawl-delay. Deepcrawl 1.2.0 documents reading robots.txt sitemap declarations only. [CrawlEyes](https://github.com/waiky-github/CrawlEyes) · [Mamba Site Crawler](https://github.com/mambalabsdev/mcp-site-crawler-links-tables) · [Deepcrawl](https://github.com/Soflutionltd/deepcrawl) · [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html)
+
 ## Installation and transport checks
 
 Run `node --test test/transport-contract.test.mjs` to check the stdio executable, Streamable HTTP and the Worker transport through the MCP client SDK. Stdio and HTTP expose the same ten Full tools. The Worker exposes nine tools because its deployment does not provide the filesystem checkpoint store used by research. All three expose the local inspection option and return a tool error for an invalid URL.
