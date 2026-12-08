@@ -67,6 +67,8 @@ curl -fsS http://127.0.0.1:8787/health
 
 Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` 会沿链接读取指定站点和路径内的公开静态页面。本地模式无需供应商凭据。配置 `FIRECRAWL_API_KEY` 后，默认使用 Firecrawl，也可以显式选择 `local`。参见 [Web MCP 竞品对照和可复跑的抓取验证](docs/web-mcp-comparison.md)。
 
+在 Node.js 部署上，`nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` 直接读取公开 PDF 前两页的文字层，并返回带页码的摘录和文档总页数。参见[公开 PDF 对照实测](docs/web-mcp-comparison.md#public-pdf-text-layers)。
+
 ## 配置
 
 | 环境变量 | 用途 |

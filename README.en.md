@@ -67,6 +67,8 @@ For remote access, keep Nue bound to the loopback address, forward `/mcp` over *
 
 In Full mode, `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` follows public static page links within the requested origin and path. Local mode needs no vendor credentials. If you configure `FIRECRAWL_API_KEY`, Firecrawl remains the default crawl engine unless you select `local`. See the [Web MCP comparison and reproducible crawl checks](docs/web-mcp-comparison.md).
 
+On Node.js, `nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` reads the first two pages of a public PDF directly and returns numbered excerpts and the total page count. This mode requires a text layer. See the [public PDF comparison](docs/web-mcp-comparison.md#public-pdf-text-layers).
+
 ## Configuration
 
 | Environment variable | Purpose |

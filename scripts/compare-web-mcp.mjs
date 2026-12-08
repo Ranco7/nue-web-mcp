@@ -124,7 +124,13 @@ const publicXCases = [
   { id: 'x-first-post-conversation', url: 'https://x.com/jack/status/20', replies: true,
     evidence: /just setting up my twttr/iu },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer', '--public-x'];
+const pdfCases = [
+  { id: 'w3c-dummy-pdf', url: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+    evidence: /Dummy PDF file/iu },
+  { id: 'rfc-9110-pdf', url: 'https://www.rfc-editor.org/rfc/rfc9110.pdf', evidence: /HTTP Semantics/iu },
+  { id: 'rfc-9111-pdf', url: 'https://www.rfc-editor.org/rfc/rfc9111.pdf', evidence: /HTTP Caching/iu },
+];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer', '--public-x', '--pdf'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
@@ -132,9 +138,10 @@ const crawl = selectedSuites[0] === '--crawl';
 const structured = selectedSuites[0] === '--structured';
 const developer = selectedSuites[0] === '--developer';
 const publicX = selectedSuites[0] === '--public-x';
+const pdf = selectedSuites[0] === '--pdf';
 const prioritizeLinks = !process.argv.includes('--without-query');
 const respectRobots = process.argv.includes('--respect-robots');
-const fixtures = publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+const fixtures = pdf ? pdfCases : publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -144,7 +151,7 @@ const exaPattern = /^URL: (https?:\/\/\S+)/gmu;
 const vendors = {
   nue: {
     search: ['nue_mcp_search', c => ({ query: c.query, limit: 5 })],
-    read: longEvidence
+    read: pdf ? ['nue_mcp_inspect_page', c => ({ url: c.url, engine: 'local', pdfPages: 1, maxChars: contentBudget, maxOutputChars: 16000 })] : longEvidence
       ? ['nue_mcp_read_pages', c => ({ urls: [c.url], query: c.query, maxOutputChars: contentBudget })]
       : ['nue_mcp_fetch', c => ({ url: c.url, maxChars: contentBudget, ...(c.replies && { replies: true }) })],
     urls: payload => payload.results.map(result => result.url),
@@ -397,6 +404,7 @@ async function measure(vendor, config, client, task, fixture) {
     return { status: body ? 'ok' : 'empty', evidence: fixture.evidence.test(body), chars: body.length,
       ...(vendor === 'nue' ? { reader: longEvidence ? payload.results?.[0]?.reader : payload.metadata?.extractor } : {}),
       ...(vendor === 'nue' && longEvidence ? { scope: payload.results?.[0]?.passageScope } : {}),
+      ...(vendor === 'nue' && pdf ? { totalPages: payload.pdfTotalPages, pages: payload.pages?.map(page => page.pageNumber) } : {}),
       ...(vendor === 'nue' && publicX ? { post: payload.metadata?.tweetId, replyCoverage: payload.metadata?.replyCoverage,
         replyCount: payload.metadata?.replyCount } : {}) };
   } catch (error) {
@@ -405,7 +413,7 @@ async function measure(vendor, config, client, task, fixture) {
 }
 
 const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && !['--without-query', '--respect-robots'].includes(arg));
-const names = selected.length ? selected : developer || publicX ? ['nue', 'exa', 'parallel']
+const names = selected.length ? selected : pdf ? ['nue', 'exa', 'parallel', 'firecrawl'] : developer || publicX ? ['nue', 'exa', 'parallel']
   : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
@@ -446,7 +454,7 @@ async function run(vendor) {
   }
 
   try {
-    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : longEvidence || publicX ? ['read'] : ['search', 'read']) {
+    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : longEvidence || publicX || pdf ? ['read'] : ['search', 'read']) {
       if (task === 'developer' ? !config.search : task === 'structured' ? !['nue', 'firecrawl'].includes(vendor) :
           task === 'crawl' ? vendor === 'reference' : !config[task]) continue;
       for (const fixture of fixtures) {

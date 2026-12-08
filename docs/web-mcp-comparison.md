@@ -165,7 +165,21 @@ Run `node scripts/compare-web-mcp.mjs --structured`. It requests the same strict
 | Nue local inspection | 8/8 across three documents | 0 | 8/8 |
 | Firecrawl anonymous JSON scrape | —, first call rate limited | — | — |
 
-Use `engine: "local"` on `nue_mcp_inspect_page` to fetch source text directly and extract top-level JSON fields, labeled values and simple two-cell field/value rows. It omits a scalar when the source supplies conflicting verified values and returns both alternatives with their quotes. The direct engine supports static text and comparisons with supplied `previousText`. PDF page parsing, content selectors and provider-managed change tracking require the hosted engine. The live suite tests literal JSON metadata; the regression fixtures cover HTML tables, escaped strings and contradictory values.
+Use `engine: "local"` on `nue_mcp_inspect_page` to fetch source text directly and extract top-level JSON fields, labeled values and simple two-cell field/value rows. It omits a scalar when the source supplies conflicting verified values and returns both alternatives with their quotes. The direct engine supports static text and comparisons with supplied `previousText`. Content selectors and provider-managed change tracking require the hosted engine. The live suite tests literal JSON metadata. The regression fixtures cover HTML tables, escaped strings and contradictory values.
+
+
+### Public PDF text layers
+
+Run `node scripts/compare-web-mcp.mjs --pdf`. The 2026-12-08 run checked the body text of the W3C dummy PDF, RFC 9110 and RFC 9111. It searches for a known phrase within the first 12,000 characters of each reader's extract. Nue requests only the first page. Exa and Parallel use their general fetch tools with the same PDF URLs.
+
+| Reader | Text matches | Page information returned |
+| --- | ---: | --- |
+| Nue local inspection | 3/3 | Page 1 for each input. Total page counts were 1, 194 and 35. |
+| Exa web fetch | 3/3 | General page text in this run. |
+| Parallel web fetch | 3/3 | General page text in this run. |
+| Firecrawl anonymous scrape | —, first call rate limited | — |
+
+In the Node Full toolset, call `nue_mcp_inspect_page` with `engine: "local"` and `pdfPages` from 1 to 30. It downloads the public PDF directly, returns `pdfTotalPages` and includes a numbered preview for each parsed page. The input limit is 12 MiB, with a 12-second deadline for download and extraction. The parser reads the embedded text layer. Scans need OCR, and Worker deployments use the hosted PDF parser. [W3C fixture](https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf) · [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.pdf) · [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.pdf)
 
 
 ### Repository-scoped developer sources
