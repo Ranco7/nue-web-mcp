@@ -181,6 +181,20 @@ Run `node scripts/compare-web-mcp.mjs --developer` for four public Requests repo
 An explicit single-repository README request now reads the public GitHub README directly and checks that the returned URL stays inside the requested repository. Native issue and merged-PR responses select query passages from the issue or PR body, including beyond its initial preview. The regression fixtures verify literal excerpts, exclusion of unmerged PRs and partial results when a completed native lookup has no matching content and the hosted index cannot respond.
 
 
+### Public X post reading
+
+Run `node scripts/compare-web-mcp.mjs --public-x`. The 2026-12-08 run used five inputs covering two public posts, two legacy representations of the same post, and a request for a conversation page. It scores the presence of the expected root-post text. Nue's reply coverage is reported separately. The other servers use their general page readers with the same input URLs.
+
+| Reader | Root-post evidence | Post identity and reply metadata |
+| --- | ---: | --- |
+| Nue before adapter change | 5/5 | Three typed post results. Both legacy API forms fell back to raw JSON. |
+| Nue after adapter change | 5/5 | Five typed post results. The conversation returned 33 visible replies and indicated that the provider offered another page. |
+| Parallel web fetch | 5/5 | General page text in this run. |
+| Exa web fetch | 2/3 before quota error | Two legacy URL reads succeeded. The direct X URL returned a tool error. |
+
+The adapter now accepts the observed `tweet` and flat `tweetID` legacy envelopes, routes public mirror and media-view URLs to the original post, and checks upstream post IDs before rendering. A mismatched continuation root leaves preceding matched pages intact and marks their coverage partial. Replies are deduplicated by post ID. Compact replies retain the reply coverage, and an unavailable root is marked separately from the replies the provider surfaces. `provider_exhausted` means that the provider supplied no further cursor. [FxEmbed API](https://docs.fxembed.com/api/twitter/)
+
+
 ## What this PR measures
 
 Search and extraction vendors already bundle individual page reads, sitemaps and managed crawl. The change targets static public documentation where local execution is enough. The server contacts the requested site directly, traverses links in breadth-first order, bounds the pending queue and rejects scope-changing redirects before issuing a follow-up request. Browser-based servers remain the capability reference for interaction and rendered JavaScript. Search quality, provider latency, dynamic rendering, and researcher answer quality require separate comparative measurements on matched inputs.

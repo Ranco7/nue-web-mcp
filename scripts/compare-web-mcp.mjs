@@ -115,15 +115,25 @@ const developerCases = [
     url: 'https://github.com/psf/requests/blob/main/README.md',
     evidence: /Requests officially supports Python/iu },
 ];
-const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer'];
+const publicXCases = [
+  { id: 'x-first-post', url: 'https://x.com/jack/status/20', evidence: /just setting up my twttr/iu },
+  { id: 'x-first-post-legacy-fx', url: 'https://api.fxtwitter.com/jack/status/20', evidence: /just setting up my twttr/iu },
+  { id: 'x-first-post-legacy-vx', url: 'https://api.vxtwitter.com/jack/status/20', evidence: /just setting up my twttr/iu },
+  { id: 'x-developer-post', url: 'https://x.com/XDevelopers/status/1354143047324299264',
+    evidence: /Academics are one of the biggest groups/iu },
+  { id: 'x-first-post-conversation', url: 'https://x.com/jack/status/20', replies: true,
+    evidence: /just setting up my twttr/iu },
+];
+const suiteFlags = ['--additional-cases', '--multilingual', '--long-evidence', '--crawl', '--structured', '--developer', '--public-x'];
 const selectedSuites = suiteFlags.filter(flag => process.argv.includes(flag));
 if (selectedSuites.length > 1) throw new Error('Select one benchmark suite');
 const longEvidence = selectedSuites[0] === '--long-evidence';
 const crawl = selectedSuites[0] === '--crawl';
 const structured = selectedSuites[0] === '--structured';
 const developer = selectedSuites[0] === '--developer';
+const publicX = selectedSuites[0] === '--public-x';
 const prioritizeLinks = !process.argv.includes('--without-query');
-const fixtures = developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
+const fixtures = publicX ? publicXCases : developer ? developerCases : structured ? structuredCases : crawl ? crawlCases : longEvidence ? longEvidenceCases : selectedSuites[0] === '--additional-cases' ? additionalCases :
   selectedSuites[0] === '--multilingual' ? multilingualCases : cases;
 const contentBudget = longEvidence ? 2400 : 12000;
 
@@ -135,7 +145,7 @@ const vendors = {
     search: ['nue_mcp_search', c => ({ query: c.query, limit: 5 })],
     read: longEvidence
       ? ['nue_mcp_read_pages', c => ({ urls: [c.url], query: c.query, maxOutputChars: contentBudget })]
-      : ['nue_mcp_fetch', c => ({ url: c.url, maxChars: contentBudget })],
+      : ['nue_mcp_fetch', c => ({ url: c.url, maxChars: contentBudget, ...(c.replies && { replies: true }) })],
     urls: payload => payload.results.map(result => result.url),
     text: payload => longEvidence
       ? payload.results?.[0]?.passages?.map(passage => passage.text).join('\n')
@@ -383,14 +393,16 @@ async function measure(vendor, config, client, task, fixture) {
     const body = config.text(payload)?.slice(0, contentBudget).replace(/\[([^\]\n]*)\]\(https?:\/\/[^)\n]+\)/gu, '$1').replace(/`/gu, '').replace(/\s+/gu, ' ').trim() ?? '';
     return { status: body ? 'ok' : 'empty', evidence: fixture.evidence.test(body), chars: body.length,
       ...(vendor === 'nue' ? { reader: longEvidence ? payload.results?.[0]?.reader : payload.metadata?.extractor } : {}),
-      ...(vendor === 'nue' && longEvidence ? { scope: payload.results?.[0]?.passageScope } : {}) };
+      ...(vendor === 'nue' && longEvidence ? { scope: payload.results?.[0]?.passageScope } : {}),
+      ...(vendor === 'nue' && publicX ? { post: payload.metadata?.tweetId, replyCoverage: payload.metadata?.replyCoverage,
+        replyCount: payload.metadata?.replyCount } : {}) };
   } catch (error) {
     return { status: failure(error), ...(typeof error.code === 'number' ? { code: error.code } : {}) };
   }
 }
 
 const selected = process.argv.slice(2).filter(arg => !suiteFlags.includes(arg) && arg !== '--without-query');
-const names = selected.length ? selected : developer ? ['nue', 'exa', 'parallel']
+const names = selected.length ? selected : developer || publicX ? ['nue', 'exa', 'parallel']
   : structured ? ['nue', 'firecrawl'] : Object.keys(vendors).filter(name => name !== 'reference');
 if (names.some(name => !Object.hasOwn(vendors, name))) throw new Error('Unknown benchmark vendor');
 const previousDispatcher = getGlobalDispatcher();
@@ -431,7 +443,7 @@ async function run(vendor) {
   }
 
   try {
-    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : longEvidence ? ['read'] : ['search', 'read']) {
+    for (const task of developer ? ['developer'] : structured ? ['structured'] : crawl ? ['crawl'] : longEvidence || publicX ? ['read'] : ['search', 'read']) {
       if (task === 'developer' ? !config.search : task === 'structured' ? !['nue', 'firecrawl'].includes(vendor) :
           task === 'crawl' ? vendor === 'reference' : !config[task]) continue;
       for (const fixture of fixtures) {
