@@ -254,6 +254,13 @@ Exa and Parallel use one scoped search followed by one batch read of up to three
 The W3C target was the new hit. Query guidance moved the Decision Tree ahead of generic links at the same depth. Nue also reports candidate page attempts and the stop reason, including in compact replies. The timings describe one Cloud run through its configured proxy.
 
 
+### Keyless local crawler follow-up
+
+Read Website Fast 0.1.37 initialized as a local MCP server and exposed `read_website`. The probe used the same MDN, GitHub Docs and W3C seeds with `pages: 3`. Direct fetching failed on all three seeds from Cloud. A separate probe substituted a dispatcher configured for the Cloud HTTP proxy while keeping the package's link selection and text extraction. The MDN call timed out on its first proxy attempt and reached the three-page limit with a fresh cache and a longer deadline.
+
+In that proxy-assisted probe, the target was absent from all three Read Website Fast results. The MDN run spent its two follow-up reads on the site homepage and HTML docs. GitHub Docs visited its homepage and received a 404 on a second link. The W3C run visited site preferences and translations. Nue's rerun returned all three targets within the same three-page budget. Nue's caller supplied the target topic and restricted the path to the seed's section. Read Website Fast exposes a page count and follows same-origin links. [Read Website Fast tools](https://github.com/just-every/mcp-read-website-fast#available-tools)
+
+
 
 ### Site access rules
 
