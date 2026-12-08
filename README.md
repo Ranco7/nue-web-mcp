@@ -63,6 +63,24 @@ curl -fsS http://127.0.0.1:8787/health
 
 远程客户端接入时，保持 Nue 监听回环地址，用反向代理在 **HTTPS** 上转发 `/mcp`，并用 systemd 等服务管理器托管 Node 进程。为服务设置 `MCP_AUTH_TOKEN`，通过客户端或接入层发送对应的 Bearer 凭据。面向浏览器的接入可设置 `ALLOWED_ORIGINS`；来源白名单不能代替鉴权。自托管实例具备对外发起请求的能力，建议只向受信任的用户开放。
 
+## 读取文档子树
+
+Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` 会沿链接读取指定站点和路径内的公开静态页面。本地模式无需供应商凭据。配置 `FIRECRAWL_API_KEY` 后，默认使用 Firecrawl，也可以显式选择 `local`。参见 [Web MCP 竞品对照和可复跑的抓取验证](docs/web-mcp-comparison.md)。
+
+在 Node.js 部署上，`nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` 直接读取公开 PDF 前两页的文字层，并返回带页码的摘录和文档总页数。参见[公开 PDF 对照实测](docs/web-mcp-comparison.md#public-pdf-text-layers)。
+
+本地检查支持 `preferMarkdown: true`，可向发布站点优先请求 Markdown。`sourceMediaType` 标明站点实际返回的媒体类型，正文里的相对链接以 `finalUrl` 为基准。参见 [Markdown 读取实测](docs/web-mcp-comparison.md#publisher-markdown-and-html-fallback)。
+
+直接读取会按页面声明的编码解码，保留旧网页里的字符和链接。本地检查通过 `sourceEncoding` 返回实际采用的解码器。参见[旧版中日文网页实测](docs/web-mcp-comparison.md#legacy-chinese-and-japanese-encodings)。
+
+本地检查可用 `jsonLd: { type: "WebPage" }` 选择发布方声明的一个实体，并按 `schema` 提取字段和原文引文。参见[JSON-LD 实测](docs/web-mcp-comparison.md#publisher-json-ld-extraction)。
+
+重复检查同一页面时，可将上次本地检查的 `validator` 传给 `previousValidator`。站点返回 HTTP 304 时，Nue 返回校验结果，正文为空。参见[条件请求实测](docs/web-mcp-comparison.md#conditional-document-revalidation)。
+
+`nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` 可按发布方 `llms.txt` 中的网址、标题和描述查找文档，并返回目录来源。参见[发布方目录实测](docs/web-mcp-comparison.md#publisher-index-discovery)。
+
+`nue_mcp_map_site({ url: "https://www.w3.org/blog/", engine: "feed", query: "User Agents" })` 可发现发布方的 RSS 或 Atom feed 并排序条目，返回 feed 地址和发布方提供的发布日期、更新日期。参见[订阅源实测](docs/web-mcp-comparison.md#publisher-feed-discovery)。
+
 ## 配置
 
 | 环境变量 | 用途 |

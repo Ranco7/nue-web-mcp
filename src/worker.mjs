@@ -21,8 +21,8 @@ const json = (data, status = 200, extra = {}) =>
       ...extra,
     },
   });
-const rpcError = (id, code, message) =>
-  json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+const rpcError = (id, code, message, status) =>
+  json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, status);
 const rpcResult = (id, result) => json({ jsonrpc: '2.0', id, result });
 const toolError = (message) => ({
   isError: true,
@@ -47,7 +47,7 @@ async function invoke(defs, params, env, signal) {
   return callTool(
     def,
     args.data,
-    { apiKey, defaultPreset: env.NUE_PRESET, searchCache: searchCaches.get(env), fetch: { publicOnly: true, apiKey } },
+    { apiKey, defaultPreset: env.NUE_PRESET, searchCache: searchCaches.get(env), fetch: { publicOnly: true, apiKey, postCache: searchCaches.get(env) } },
     signal,
   );
 }
@@ -107,9 +107,13 @@ export default {
         !msg ||
         msg.jsonrpc !== '2.0' ||
         typeof msg.method !== 'string' ||
-        Array.isArray(msg)
+        Array.isArray(msg) ||
+        (Object.hasOwn(msg, 'id') && typeof msg.id !== 'string' && !Number.isFinite(msg.id))
       )
-        return rpcError(msg?.id, -32600, 'Invalid Request');
+        return rpcError(null, -32600, 'Invalid Request', 400);
+      const protocol = request.headers.get('mcp-protocol-version');
+      if (msg.method !== 'initialize' && protocol !== null && !PROTOCOLS.includes(protocol))
+        return rpcError(null, -32000, 'Unsupported MCP protocol version', 400);
       if (!Object.hasOwn(msg, 'id')) return new Response(null, { status: 202 });
       const id = msg.id;
       switch (msg.method) {

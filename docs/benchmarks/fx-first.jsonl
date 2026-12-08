@@ -1,0 +1,12 @@
+{"run":"before","url":"https://x.com/NASA/status/1383221042504638464","requests":1,"total":312.91,"upstream":279.78,"remainder":33.13}
+{"run":"before","url":"https://api.fxtwitter.com/2/status/1244763786789060610","requests":1,"total":163.8,"upstream":157.17,"remainder":6.63}
+{"run":"before","url":"https://fixupx.com/NASAPersevere/status/1413158800517783558","requests":1,"total":202.29,"upstream":197.33,"remainder":4.97}
+{"run":"before","url":"https://x.com/NASAPersevere/status/1606429868442669056","requests":1,"total":136.68,"upstream":132.63,"remainder":4.05}
+{"run":"before","url":"https://api.fxtwitter.com/2/status/1380404668069650437","requests":1,"total":196.1,"upstream":190.37,"remainder":5.72}
+{"run":"before","url":"https://fixupx.com/NASAJPL/status/1412092497552019458","requests":1,"total":156.09,"upstream":151.49,"remainder":4.6}
+{"run":"after","url":"https://x.com/NASA/status/1383221042504638464","requests":1,"total":183.99,"upstream":156.74,"remainder":27.25}
+{"run":"after","url":"https://api.fxtwitter.com/2/status/1244763786789060610","requests":1,"total":138.75,"upstream":133.06,"remainder":5.69}
+{"run":"after","url":"https://fixupx.com/NASAPersevere/status/1413158800517783558","requests":1,"total":137.62,"upstream":132.41,"remainder":5.21}
+{"run":"after","url":"https://x.com/NASAPersevere/status/1606429868442669056","requests":1,"total":130.95,"upstream":126.42,"remainder":4.54}
+{"run":"after","url":"https://api.fxtwitter.com/2/status/1380404668069650437","requests":1,"total":121.3,"upstream":116.9,"remainder":4.41}
+{"run":"after","url":"https://fixupx.com/NASAJPL/status/1412092497552019458","requests":1,"total":127,"upstream":123.04,"remainder":3.96}

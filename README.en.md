@@ -63,6 +63,24 @@ An `ok` value of `true` means the service is running. The response also lists th
 
 For remote access, keep Nue bound to the loopback address, forward `/mcp` over **HTTPS** through a reverse proxy, and run the Node process under a service manager such as systemd. Set `MCP_AUTH_TOKEN` and configure the client or gateway to send it as a Bearer token. For browser clients, configure `ALLOWED_ORIGINS` as needed; it does not replace authentication. Since Nue makes outbound web requests, restrict access to trusted users.
 
+## Read a documentation subtree
+
+In Full mode, `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` follows public static page links within the requested origin and path. Local mode needs no vendor credentials. If you configure `FIRECRAWL_API_KEY`, Firecrawl remains the default crawl engine unless you select `local`. See the [Web MCP comparison and reproducible crawl checks](docs/web-mcp-comparison.md).
+
+On Node.js, `nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` reads the first two pages of a public PDF directly and returns numbered excerpts and the total page count. This mode requires a text layer. See the [public PDF comparison](docs/web-mcp-comparison.md#public-pdf-text-layers).
+
+With local inspection, set `preferMarkdown: true` to request the publisher's Markdown representation. The response reports `sourceMediaType`, and relative links resolve against `finalUrl`. See the [Markdown reader comparison](docs/web-mcp-comparison.md#publisher-markdown-and-html-fallback).
+
+Local inspection reports the text decoder in `sourceEncoding`. The direct reader honors supported HTTP and HTML charset declarations so older pages retain their original characters and links. See the [legacy encoding comparison](docs/web-mcp-comparison.md#legacy-chinese-and-japanese-encodings).
+
+Set `jsonLd: { type: "WebPage" }` in local inspection to read one publisher JSON-LD entity. A supplied `schema` selects literal properties with quotes. See the [JSON-LD comparison](docs/web-mcp-comparison.md#publisher-json-ld-extraction).
+
+For repeated local checks, pass the first response's `validator` as `previousValidator`. An HTTP 304 confirms the publisher's validator matched, and the tool returns empty `text`. See the [conditional revalidation measurements](docs/web-mcp-comparison.md#conditional-document-revalidation).
+
+Use `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` to discover pages from a publisher's `llms.txt`. It ranks URLs, titles and descriptions and reports the index URL. See the [publisher index comparison](docs/web-mcp-comparison.md#publisher-index-discovery).
+
+Use `nue_mcp_map_site({ url: "https://www.w3.org/blog/", engine: "feed", query: "User Agents" })` to discover and rank entries from a publisher's RSS or Atom feed. Results include the feed URL and any published or updated dates the feed supplies. See the [feed comparison](docs/web-mcp-comparison.md#publisher-feed-discovery).
+
 ## Configuration
 
 | Environment variable | Purpose |
