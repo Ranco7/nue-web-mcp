@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { callTool, getTools } from '../lib/tools.mjs';
-import { batchDocuments } from '../lib/batch-documents.mjs';
+import { batchDocuments, BATCH_SECTION_TAPE } from '../lib/batch-documents.mjs';
 
 const def = getTools('full').find(tool => tool.name==='nue_mcp_read_pages');
 async function call(args, signal) {
@@ -67,6 +67,45 @@ test('failed first publisher response is not inherited by the other section',asy
   assert.equal(rows[1].text,'Second direct request recovered.');
   assert.ok(!rows[1].attempts[0].reusedDocument);
 });
+test('only two potential evidence consumers qualify a shared document for a section tape',async t=>{
+  const a=base+'#alpha', b=base+'#%62eta', unscoped=base+'#%3A~%3Atext%3Dbeta';
+  const other=base.replace('q=1','q=2'), otherA=other+'#alpha', otherB=other+'#beta';
+  const onlyA=[{url:' '+a+' ',query:' "alpha evidence" '}];
+  const cases=[
+    {name:'explicit query plus a preview',args:{urls:[a,b],sourceQueries:onlyA},urls:[a,b],matches:['alpha',null],scoped:[true,false],tapes:0},
+    {name:'preview acquires the shared document first',args:{urls:[b,a],sourceQueries:onlyA},urls:[b,a],matches:[null,'alpha'],scoped:[false,true],tapes:0},
+    {name:'deduplicated URLs and intentionally omitted evidence',args:{urls:[a,' '+a+' ',b],sourceQueries:onlyA},urls:[a,b],matches:['alpha',null],scoped:[true,false],tapes:0},
+    {name:'top-level fallback and a decoded valid fragment',args:{urls:[a,b],query:' "beta evidence" ',sourceQueries:onlyA},urls:[a,b],matches:['alpha','beta'],scoped:[true,true],tapes:1},
+    {name:'top-level fallback does not qualify an unscoped text fragment',args:{urls:[a,unscoped],query:'"beta evidence"',sourceQueries:onlyA},urls:[a,unscoped],matches:['alpha','beta'],scoped:[true,false],tapes:0},
+    {name:'two queried rows from different physical URLs',args:{urls:[a,b,otherA,otherB],sourceQueries:[...onlyA,{url:otherA,query:'"alpha evidence"'}]},urls:[a,b,otherA,otherB],matches:['alpha',null,'alpha',null],scoped:[true,false,true,false],tapes:0,requests:2},
+  ];
+  const defineProperty=Object.defineProperty;
+  for(const {name,args,urls,matches,scoped,tapes,requests=1} of cases) await t.test(name,async t=>{
+    let reads=0,slots=0;
+    t.mock.method(globalThis,'fetch',async input=>{
+      assert.ok([base,other].includes(String(input).split('#',1)[0]));
+      reads++;
+      return new Response(content(),{headers:{'content-type':'text/html','cache-control':'public,max-age=300'}});
+    });
+    t.mock.method(Object,'defineProperty',(target,key,attributes)=>{
+      if(key===BATCH_SECTION_TAPE)slots++;
+      return defineProperty(target,key,attributes);
+    });
+    const rows=await call({...args,reader:'direct',maxOutputChars:12000});
+    assert.equal(reads,requests);
+    assert.deepEqual(rows.map(r=>r.url),urls);
+    assert.deepEqual(rows.map(r=>Boolean(r.attempts[0].reusedDocument)),
+      requests===1?[false,true]:[false,true,false,true]);
+    assert.deepEqual(rows.map(r=>r.passageScope?.kind==='fragment'),scoped);
+    for(const [i,row] of rows.entries()){
+      if(matches[i])assert.equal(row.passages[0]?.text,matches[i]+' evidence');
+      else { assert.ok(row.text.includes('alpha evidence'));assert.equal(row.passages,undefined); }
+    }
+    assert.equal(slots,tapes);
+  });
+  assert.equal(def.input.safeParse({urls:[a,b],query:'"beta evidence"',sourceQueries:[{url:a,query:'  '}]}).success,false);
+});
+
 test('a short-lived subscriber cannot cancel the first acquisition or gain time beyond its own abort',async ()=>{
   const a=base+'#alpha', b=base+'#beta', group=batchDocuments([a,b]);
   const ca=new AbortController(), cb=new AbortController();
