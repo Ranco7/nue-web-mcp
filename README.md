@@ -22,6 +22,8 @@ nue_mcp_search({ query: "Git 如何撤销上一次提交并保留改动？" })
 
 在支持 MCP 的聊天客户端里，也可以只贴链接，或直接问问题。遇到长内容可以续读；需要指定来源、筛选范围或调整读取格式时，再加相应参数。Nue 默认启动 Lite（推荐使用 Full），保留读取、搜索和结果续读；需要更多控制时设置 `NUE_TOOLSET=full`。
 
+Full 模式下，`sourceContinuation` 用于接着读网页，`continuation` 用于取回因输出限额而截短的已保存响应。Exa 的 `observedChars` 只计本次取得的正文，源游标也只校验偏移量之前的规范化文本。
+
 ## 快速开始
 
 需要 **Node.js 20 或更新版本**，以及支持 stdio 或 Streamable HTTP 的 MCP 客户端。以下命令从解压后的源码根目录运行。
@@ -67,6 +69,8 @@ curl -fsS http://127.0.0.1:8787/health
 
 在 Full 工具 `nue_mcp_search_web` 的响应中，`results[i].providers` 表示哪些供应商交回了这一条。顶层 `vendor` 是按调度顺序第一批有可用结果的供应商，可能与第一名不同。`attempts` 列出已尝试的批次、耗时和数量（`cached: true` 表示复用了旧结果）；`skipped` 中的供应商没有调用。`skipReasons` 区分已满足候选数量与词项条件（`candidate_sufficient`）、`maxProviders` 上限（`max_providers`）、上游要求稍后再试（`retry_after`）、总截止时间、终止错误和直接读取网址。并行供应商的耗时不能相加当作总耗时。
 
+看供应商有没有带回候选，用 `providerOutcomes`：`withCandidates` 是筛选后至少留下一条的批次，`empty` 是没找到或全部被筛掉的批次，`failed` 是未取得可用响应的批次。它统计整个搜索的批次（含缓存），与融合后显示几条无关，也不计入直接读链接或补查官方文档。旧 `coverage.provider_coverage.succeeded` 仍统计路由标为 `ok` 的供应商，`coverage.successfulProviders` 仍统计留下候选的供应商。四家都返回空时，可以同时是「四个空批次、零个有候选」。预览受限时 `attempts` 可能只剩前几项或为空，完整列表仍可用 `read_output` 从续读中恢复。摘要计数有空间才显示。
+
 `since` 和 `until` 只按供应商报告的 `publishedAt` 筛选，含 UTC 边界当日。`dateFilter.candidateRows` 分别统计进入日期筛选的来源行、在范围内、在范围外、没有可用日期的行；多个来源可能报告同一 URL。未核实网页更新时间或事件发生日：12 月的报道可以讲 9 月的发布，滚动页面也不能凭一个搜索日期确认新增了哪条消息。要核实事件，请读原始公告；核对页面本身何时发布或更新时，可用下方订阅源或 JSON-LD 工具查看发布方给出的字段。预算紧张时优先保留来源和正文，补充诊断可能不显示。
 
 ## 读取文档子树
@@ -86,6 +90,8 @@ Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathP
 `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` 可按发布方 `llms.txt` 中的网址、标题和描述查找文档，并返回目录来源。参见[发布方目录实测](docs/web-mcp-comparison.md#publisher-index-discovery)。
 
 `nue_mcp_map_site({ url: "https://www.w3.org/blog/", engine: "feed", query: "User Agents" })` 可发现发布方的 RSS 或 Atom feed 并排序条目，返回 feed 地址和发布方提供的发布日期、更新日期。参见[订阅源实测](docs/web-mcp-comparison.md#publisher-feed-discovery)。
+
+`nue_mcp_map_site` 每条链接的 `firstSource` 表示该 URL 第一次如何找到，例如 `input-page`（输入页）、`sitemap`（站点地图）或 `linked-page`（链接页）。`engine` 和 `stages` 是工作流程标签，尝试读取站点地图不代表它提供了链接。输出限额很紧时，优先保留链接，`firstSource` 可能省略。
 
 ## 配置
 

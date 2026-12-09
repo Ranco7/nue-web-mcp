@@ -33,7 +33,7 @@ test('site mapping preserves distinct navigation targets and labels with multili
     '<a\n href="' + links[2][0] + '">Expressions &amp; operators</a\n      >' +
     '<a href="https://www.w3.org/TR/">W3C</a>';
   const r = await localMap(t, url, body, 3);
-  assert.deepEqual(r.links, links.map(([path, title]) => ({ url: origin + path, title })));
+  assert.deepEqual(r.links, links.map(([path, title]) => ({ url: origin + path, title, firstSource: 'input-page' })));
   assert.deepEqual(r.requests, [url, origin + '/robots.txt', origin + '/sitemap.xml']);
 });
 
@@ -49,7 +49,7 @@ test('site mapping excludes inert markup and does not invent links for empty hre
     '<template><template></template><a href="/preview">Preview</a></template>' +
     '<a href="/about">About</a>';
   const r = await localMap(t, url, body, 1);
-  assert.deepEqual(r.links, [{ url: origin + '/about', title: 'About' }]);
+  assert.deepEqual(r.links, [{ url: origin + '/about', title: 'About', firstSource: 'input-page' }]);
   assert.equal(r.discovered, 1);
   assert.deepEqual(r.requests, [url, origin + '/robots.txt', origin + '/sitemap.xml']);
 });
@@ -59,6 +59,6 @@ test('a capped site map keeps a complete opening href without inventing a trunca
   const path = '/technology/space-comms/nasa-volunteers-tracked-artemis-ii-could-help-future-missions/';
   const html = '<a href="' + path + '"><span>Article</span><svg height="16" wid';
   const r = await localMap(t, url, html, 1);
-  assert.deepEqual(r.links, [{ url: origin + path }]);
+  assert.deepEqual(r.links, [{ url: origin + path, firstSource: 'input-page' }]);
   assert.deepEqual(r.requests, [url, origin + '/robots.txt', origin + '/sitemap.xml']);
 });

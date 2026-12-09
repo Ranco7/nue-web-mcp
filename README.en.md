@@ -22,6 +22,8 @@ nue_mcp_search({ query: "How do I undo the last Git commit but keep the changes?
 
 In an MCP-enabled chat client, paste a link or ask a question. Continue reading if a result is truncated, or pass extra parameters to select a source, narrow the search, or change the output format. Nue starts in Lite mode by default (Full is recommended), which includes reading, search, and continuation. Set `NUE_TOOLSET=full` for advanced tools.
 
+In Full mode, use `sourceContinuation` to read more from a URL and `continuation` to recover a clipped saved result. For Exa, `observedChars` measures only the acquired text and a source cursor verifies only the normalized text before its offset.
+
 ## Getting started
 
 You'll need **Node.js 20 or later** and an MCP client that supports stdio or Streamable HTTP. Run these commands from the root of the extracted source directory.
@@ -81,9 +83,13 @@ Use `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: 
 
 Use `nue_mcp_map_site({ url: "https://www.w3.org/blog/", engine: "feed", query: "User Agents" })` to discover and rank entries from a publisher's RSS or Atom feed. Results include the feed URL and any published or updated dates the feed supplies. See the [feed comparison](docs/web-mcp-comparison.md#publisher-feed-discovery).
 
+For `nue_mcp_map_site`, use each link’s `firstSource` (e.g. `input-page`, `sitemap`, or `linked-page`) to see how the URL was first found. `engine` and `stages` are workflow labels; an attempted sitemap can fail without supplying any links. A tight output budget may omit `firstSource` to retain more links.
+
 ## Interpreting search sources and dates
 
 For Full `nue_mcp_search_web`, `results[i].providers` attributes a ranked row. The legacy `vendor` is the first nonempty batch in dispatch order, not necessarily the provider of rank one. `attempts` records attempted batches (`cached: true` indicates reuse); `skipReasons` explains providers listed in `skipped`: `candidate_sufficient`, `max_providers`, `retry_after`, `deadline`, `terminal_provider_error`, or `direct_url`. Durations of concurrent attempts must not be summed as wall time.
+
+Use `providerOutcomes` to distinguish batches with at least one surviving candidate (`withCandidates`), empty or fully filtered batches (`empty`), and unusable replies (`failed`). This counts all search-provider batches, including caches, before merging or ranking. It excludes direct URL reads and official-reference fallback. The older `coverage.provider_coverage.succeeded` still counts mode-specific routing votes marked `ok`; `coverage.successfulProviders` counts batches with candidates. Four empty batches can therefore leave zero candidates. A clipped preview can show only a prefix of `attempts`, or none. Recover the full list with `read_output`. The summary uses spare preview space only.
 
 `since` and `until` compare provider-reported `publishedAt` against inclusive UTC day bounds. `dateFilter.candidateRows` counts source rows considered, in or out of the window, and without a usable date, before URL deduplication. Update and event dates are not assessed: a December retrospective can discuss a September launch; a rolling page’s date alone cannot date a particular entry. Check the original announcement to date the event; publisher feed or JSON-LD fields can separately establish what the publisher says about the page. Extra diagnostics may be omitted under tight budgets.
 

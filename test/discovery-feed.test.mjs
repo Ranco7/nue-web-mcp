@@ -36,7 +36,7 @@ test('site mapping discovers an advertised RSS feed and ranks the publisher entr
   assert.equal(output.manifestUrl, origin + '/blog/feed.xml?a=1&b=2');
   assert.equal(output.discovered, 2);
   assert.deepEqual(output.links, [{ url: origin + '/blog/format/', title: 'Formatting & export',
-    description: 'Preserve line breaks.', published: 'Tue, 08 Dec 2026 13:20:00 GMT' }]);
+    description: 'Preserve line breaks.', published: 'Tue, 08 Dec 2026 13:20:00 GMT', firstSource: 'publication-feed' }]);
   assert.match(output.warnings[0], /Redirect left requested scope/u);
   assert.deepEqual(fetch.mock.calls.map(({ arguments: [url] }) => url), [
     origin + '/blog/', origin + '/redirect', origin + '/blog/feed.xml?a=1&b=2',
@@ -61,7 +61,7 @@ test('Atom mapping resolves xml:base and exposes the distinct published and upda
   assert.equal(reply.structuredContent.manifestUrl, origin + '/releases.atom');
   assert.deepEqual(reply.structuredContent.links, [{ url: origin + '/notes/v2/intro?a=1&b=2',
     title: 'Version 2', description: 'Markup changes', published: '2026-12-08T14:00:00Z',
-    updated: '2026-12-08T15:00:00Z' }]);
+    updated: '2026-12-08T15:00:00Z', firstSource: 'publication-feed' }]);
   assert.equal(fetch.mock.callCount(), 1);
 });
 
