@@ -132,6 +132,16 @@ test('uncertified or ambiguous adjacency keeps the original evidence region', as
   for (const { id, html, status, type } of candidates) await t.test(id, async t => {
     publisher(t, html, { status, type });
     const { results: [r] } = await call('read_pages', { urls: [alias], query: quoted, reader: 'direct', ...limits });
+    if (status === 206) {
+      // An observed HTTP fragment cannot claim even the legacy anchor's
+      // former narrow fallback coordinates, regardless of its markup.
+      assert.match(r.partialSource, /^HTTP 206/u);
+      assert.ok(r.text.length > 0);
+      assert.equal(r.passageScope, undefined);
+      assert.equal(r.passages, undefined);
+      assert.equal(r.sourceContinuation, undefined);
+      return;
+    }
     assert.deepEqual(r.passageScope, baselineRegion(type ? html : sourceText(html, doc), alias));
     // For first-window fallbacks, old behavior may legitimately search the
     // whole first window. The assertion above locks that behavior too.
