@@ -81,6 +81,12 @@ Use `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: 
 
 Use `nue_mcp_map_site({ url: "https://www.w3.org/blog/", engine: "feed", query: "User Agents" })` to discover and rank entries from a publisher's RSS or Atom feed. Results include the feed URL and any published or updated dates the feed supplies. See the [feed comparison](docs/web-mcp-comparison.md#publisher-feed-discovery).
 
+## Interpreting search sources and dates
+
+For Full `nue_mcp_search_web`, `results[i].providers` attributes a ranked row. The legacy `vendor` is the first nonempty batch in dispatch order, not necessarily the provider of rank one. `attempts` records attempted batches (`cached: true` indicates reuse); `skipReasons` explains providers listed in `skipped`: `candidate_sufficient`, `max_providers`, `retry_after`, `deadline`, `terminal_provider_error`, or `direct_url`. Durations of concurrent attempts must not be summed as wall time.
+
+`since` and `until` compare provider-reported `publishedAt` against inclusive UTC day bounds. `dateFilter.candidateRows` counts source rows considered, in or out of the window, and without a usable date, before URL deduplication. Update and event dates are not assessed: a December retrospective can discuss a September launch; a rolling page’s date alone cannot date a particular entry. Check the original announcement to date the event; publisher feed or JSON-LD fields can separately establish what the publisher says about the page. Extra diagnostics may be omitted under tight budgets.
+
 ## Configuration
 
 | Environment variable | Purpose |

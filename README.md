@@ -63,6 +63,12 @@ curl -fsS http://127.0.0.1:8787/health
 
 远程客户端接入时，保持 Nue 监听回环地址，用反向代理在 **HTTPS** 上转发 `/mcp`，并用 systemd 等服务管理器托管 Node 进程。为服务设置 `MCP_AUTH_TOKEN`，通过客户端或接入层发送对应的 Bearer 凭据。面向浏览器的接入可设置 `ALLOWED_ORIGINS`；来源白名单不能代替鉴权。自托管实例具备对外发起请求的能力，建议只向受信任的用户开放。
 
+## 怎样看搜索来源与日期
+
+在 Full 工具 `nue_mcp_search_web` 的响应中，`results[i].providers` 表示哪些供应商交回了这一条。顶层 `vendor` 是按调度顺序第一批有可用结果的供应商，可能与第一名不同。`attempts` 列出已尝试的批次、耗时和数量（`cached: true` 表示复用了旧结果）；`skipped` 中的供应商没有调用。`skipReasons` 区分已满足候选数量与词项条件（`candidate_sufficient`）、`maxProviders` 上限（`max_providers`）、上游要求稍后再试（`retry_after`）、总截止时间、终止错误和直接读取网址。并行供应商的耗时不能相加当作总耗时。
+
+`since` 和 `until` 只按供应商报告的 `publishedAt` 筛选，含 UTC 边界当日。`dateFilter.candidateRows` 分别统计进入日期筛选的来源行、在范围内、在范围外、没有可用日期的行；多个来源可能报告同一 URL。未核实网页更新时间或事件发生日：12 月的报道可以讲 9 月的发布，滚动页面也不能凭一个搜索日期确认新增了哪条消息。要核实事件，请读原始公告；核对页面本身何时发布或更新时，可用下方订阅源或 JSON-LD 工具查看发布方给出的字段。预算紧张时优先保留来源和正文，补充诊断可能不显示。
+
 ## 读取文档子树
 
 Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` 会沿链接读取指定站点和路径内的公开静态页面。本地模式无需供应商凭据。配置 `FIRECRAWL_API_KEY` 后，默认使用 Firecrawl，也可以显式选择 `local`。参见 [Web MCP 竞品对照和可复跑的抓取验证](docs/web-mcp-comparison.md)。
