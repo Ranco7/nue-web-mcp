@@ -32,7 +32,7 @@ test('publisher-index discovery ranks descriptions and keeps only same-origin fi
   assert.equal(result.isError, undefined, result.content[0].text);
   assert.equal(result.structuredContent.manifestUrl, origin + '/docs/llms.txt');
   assert.deepEqual(result.structuredContent.links, [{
-    url: origin + '/docs/formatting.md', title: 'Formatting', description: 'Preserve line breaks in larger documents.',
+    url: origin + '/docs/formatting.md', title: 'Formatting', description: 'Preserve line breaks in larger documents.', firstSource: 'llms.txt',
   }]);
   assert.equal(result.structuredContent.discovered, 2);
   assert.deepEqual(calls, [origin + '/docs/llms.txt']);

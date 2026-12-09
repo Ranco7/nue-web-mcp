@@ -30,7 +30,7 @@ test('local discovery reads gzip sitemap indexes and applies scope before redire
   });
   const result = await callTool(def, { url: origin, query: 'install', limit: 1, engine: 'local' }, { fetch: { publicOnly: true } });
   assert.equal(result.isError, undefined, result.content[0].text);
-  assert.deepEqual(result.structuredContent.links, [{ url: origin + '/guides/install' }]);
+  assert.deepEqual(result.structuredContent.links, [{ url: origin + '/guides/install', firstSource: 'sitemap' }]);
   assert.ok(result.structuredContent.warnings.some(message => message.includes('Redirect left requested scope')));
   assert.ok(!requested.some(url => url.startsWith('https://external.example.org/')));
 });
@@ -60,7 +60,7 @@ test('local discovery scans large XML and gzip documents for late URLs', async t
       t.mock.method(globalThis, 'fetch', async url => url === origin + '/sitemap.xml' ? wrap(sitemap) : text('Public documentation'));
       const result = await callTool(def, { url: origin, engine: 'local', limit: 3, query: 'late-publisher-manual' });
       assert.equal(result.isError, undefined, result.content[0].text);
-      assert.deepEqual(result.structuredContent.links, [{ url: target }]);
+      assert.deepEqual(result.structuredContent.links, [{ url: target, firstSource: 'sitemap' }]);
       assert.equal(result.structuredContent.discovered, 12002);
       assert.equal(result.structuredContent.truncated, false);
     });
@@ -80,7 +80,7 @@ test('a large index respects the five-sitemap request budget and reports remaini
   });
   const result = await callTool(def, { url: origin, engine: 'local', limit: 1, query: 'document' });
   assert.equal(result.isError, undefined, result.content[0].text);
-  assert.deepEqual(result.structuredContent.links, [{ url: origin + '/guides/document' }]);
+  assert.deepEqual(result.structuredContent.links, [{ url: origin + '/guides/document', firstSource: 'sitemap' }]);
   assert.equal(result.structuredContent.truncated, true);
   assert.deepEqual(requested.filter(url => url.endsWith('.xml')), [origin + '/sitemap.xml', ...children.slice(0, 4)]);
 });
