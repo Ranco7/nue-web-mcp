@@ -79,7 +79,7 @@ curl -fsS http://127.0.0.1:8787/health
 
 Full 工具集中的 `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` 会沿链接读取指定站点和路径内的公开静态页面。本地模式无需供应商凭据。配置 `FIRECRAWL_API_KEY` 后，默认使用 Firecrawl，也可以显式选择 `local`。参见 [Web MCP 竞品对照和可复跑的抓取验证](docs/web-mcp-comparison.md)。
 
-在 Node.js 部署上，`nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` 直接读取公开 PDF 前两页的文字层，并返回带页码的摘录和文档总页数。参见[公开 PDF 对照实测](docs/web-mcp-comparison.md#public-pdf-text-layers)。
+在 Node.js 部署上，`nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` 直接读取公开 PDF 前两页的文字层，并返回带页码的摘录和文档总页数。当链接只带 `#page=N` 且 `N > 1`，本地模式会提示不支持。移除片段可以从第一页读取，跳页请用 PDF 阅读器。参见[公开 PDF 对照实测](docs/web-mcp-comparison.md#public-pdf-text-layers)。
 
 本地检查支持 `preferMarkdown: true`，可向发布站点优先请求 Markdown。`sourceMediaType` 标明站点实际返回的媒体类型，正文里的相对链接以 `finalUrl` 为基准。参见 [Markdown 读取实测](docs/web-mcp-comparison.md#publisher-markdown-and-html-fallback)。
 
