@@ -24,6 +24,8 @@ nue_mcp_search({ query: "Git 如何撤销上一次提交并保留改动？" })
 
 Full 模式下，`sourceContinuation` 用于接着读网页，`continuation` 用于取回因输出限额而截短的已保存响应。Exa 的 `observedChars` 只计本次取得的正文，源游标也只校验偏移量之前的规范化文本。
 
+要定位长档案里的字面内容，Full 模式可用 `nue_mcp_read_output({ id, findArchive: "关键字" })`，包括 HTML 提取的 `extraction.source.id`。它只找已保存内容的首个匹配，区分大小写和空白；如果档案是 JSON，就匹配未解码时的拼写（含转义）。`archiveMatch.start`、`end` 是档案的 UTF-16 起止位置（终点不含在内），可直接用旧的 `offset: archiveMatch.start` 复核；`null` 表示档内未找到。该模式既不补抓网页，也不提供原网页的证据坐标，不能与 `find`、`sourceUrl` 或 `offset` 同时使用。
+
 ## 快速开始
 
 需要 **Node.js 20 或更新版本**，以及支持 stdio 或 Streamable HTTP 的 MCP 客户端。以下命令从解压后的源码根目录运行。
