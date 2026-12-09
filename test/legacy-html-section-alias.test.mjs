@@ -223,3 +223,48 @@ test('Node Research records the aliased exact quote but never checkpoints the so
   assertQuote(found.passages, canonical, canonical.indexOf(needle), canonical.indexOf('### A separately headed topic'));
   assert.doesNotMatch(await readFile(join(stateDirectory, threadId + '.json'), 'utf8'), /<div class|<a name=/u);
 });
+
+test('a shared document retains separate legacy proofs, including owners outside its visible text', async t => {
+  const urls = [doc + '#prior_backup', doc + '#' + encodeURIComponent('旧名')];
+  const phrases = ['This copy reserves the first available record.', 'The second receipt contains a 🌙 symbol.'];
+  const firstHeading = '<h2 id="backup">Backup procedure</h2>';
+  const page = '<html><body><p>Publisher introduction.</p>' +
+    '<a name="prior_backup"></a>' + firstHeading + '<p>' + phrases[0] + '</p>' +
+    '<h2 id="preparation">Preparation</h2><p>Prepare the right record.</p>' +
+    '<a name="旧&#x540D;"></a><h2 id="receipt">Receipt procedure</h2><p>' + phrases[1] + '</p>' +
+    '<h2 id="appendix">Appendix</h2><p>Additional unrelated guidance.</p></body></html>';
+  const duplicate = '<x-publisher id="旧名" hidden></x-publisher>';
+  const withTail = tail => page.replace('</body>', '<div hidden>' + tail + duplicate + '</div></body>');
+  const cases = [
+    ['both old anchors', page, [1, 1]],
+    ['one publisher-authored permalink', page.replace(firstHeading,
+      '<h2 id="backup">Backup procedure<a href="#backup"></a></h2>'), [0, 1]],
+    ['owner hidden outside the render', withTail(''), [1, 0]],
+    ['more events than the retained tape can hold', withTail('<span></span>'.repeat(17000)), [1, 0]],
+    ['more attributes than the retained tape can hold', withTail('<span title="note"></span>'.repeat(4200)), [1, 0]],
+    ['more attribute text than the retained tape can hold', withTail('<span title="' + 'x'.repeat(66000) + '"></span>'), [1, 0]],
+  ];
+  const call = await surface(t, 'worker');
+  for (const [label, html, matches] of cases) await t.test(label, async t => {
+    const calls = publisher(t, html);
+    const selections = urls.map((url, i) => ({ url, query: '"' + phrases[i] + '"' }));
+    const { results } = await call('read_pages', { urls, sourceQueries: selections, reader: 'direct', ...limits });
+    assert.deepEqual(calls, [urls[0]]);
+    assert.equal(results[1].attempts[0].reusedDocument, true);
+    assert.deepEqual(results.map(row => row.passages.length), matches);
+    const canonical = sourceText(html, doc);
+    for (const [i, row] of results.entries()) {
+      const { results: [single] } = await call('read_pages', { urls: [urls[i]], query: selections[i].query,
+        reader: 'direct', ...limits });
+      assert.deepEqual(row.passageScope, single.passageScope);
+      assert.deepEqual(row.passages, single.passages);
+      if (matches[i]) {
+        const [p] = row.passages;
+        assert.equal(p.queryMatch, 'exact');
+        assert.equal(p.text, phrases[i]);
+        assert.equal(canonical.slice(p.start, p.end), phrases[i]);
+      }
+    }
+    assert.deepEqual(calls, [urls[0], ...urls]);
+  });
+});
