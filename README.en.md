@@ -24,6 +24,8 @@ In an MCP-enabled chat client, paste a link or ask a question. Continue reading 
 
 In Full mode, use `sourceContinuation` to read more from a URL and `continuation` to recover a clipped saved result. For Exa, `observedChars` measures only the acquired text and a source cursor verifies only the normalized text before its offset.
 
+In Full mode, `nue_mcp_read_output({ id, findArchive: "literal" })` locates the first case- and whitespace-sensitive match in an existing archive, including HTML extraction's `extraction.source.id`. JSON archives are searched as serialized, including escapes. `archiveMatch.start` (inclusive) and `end` (exclusive) are UTF-16 archive offsets, not source evidence; use a separate call with `offset: archiveMatch.start` to verify. A null match means absent from the saved payload, not the whole page. This mode does not reread the page and cannot be combined with `find`, `sourceUrl` or `offset`.
+
 ## Getting started
 
 You'll need **Node.js 20 or later** and an MCP client that supports stdio or Streamable HTTP. Run these commands from the root of the extracted source directory.
