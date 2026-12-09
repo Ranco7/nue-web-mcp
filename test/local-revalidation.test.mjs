@@ -103,3 +103,98 @@ test('an unsolicited 304 is an error and a wildcard validator is rejected before
   assert.equal(unsolicited.isError, true);
   assert.match(unsolicited.content[0].text, /HTTP 304/u);
 });
+
+test('304 with previousText reports no text comparison, including an explicit empty string', async t => {
+  const previousValidator = { url, etag: '"current-revision"', preferMarkdown: false };
+  const fetch = t.mock.method(globalThis, 'fetch', async (target, { headers }) => {
+    assert.equal(target, url);
+    assert.equal(headers['if-none-match'], previousValidator.etag);
+    return new Response(null, { status: 304 });
+  });
+  for (const previousText of ['Unrelated previous text.', '']) {
+    const reply = await invoke({ previousValidator, previousText, maxOutputChars: 1000, maxUtf8Bytes: 1000 });
+    assert.equal(reply.isError, undefined, reply.content[0].text);
+    assert.deepEqual(reply.structuredContent.changes, {
+      status: 'same', basis: 'http_etag', httpStatus: 304, textCompared: false,
+    });
+    assert.equal(reply.structuredContent.text, '');
+    assert.deepEqual(reply.structuredContent.validator, previousValidator);
+  }
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('budget-clipped 304 retains the explicit comparison status and saves the existing validator', async t => {
+  const previousValidator = { url, etag: '"' + 'x'.repeat(850) + '"', preferMarkdown: false };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 304 }));
+  const caps = { maxOutputChars: 1000, maxUtf8Bytes: 1000, maxTokens: 1000 };
+  const reply = await invoke({ previousValidator, previousText: '', ...caps });
+  assert.equal(reply.isError, undefined, reply.content[0].text);
+  assert.equal(reply.structuredContent.changes.textCompared, false);
+  const { continuation } = reply.structuredContent;
+  assert.ok(continuation);
+  assert.ok(Buffer.byteLength(reply.content[0].text) <= 1000);
+  const read = getTools('full').find(tool => tool.name === 'nue_mcp_read_output');
+  let saved = '', offset = 0;
+  do {
+    const part = await callTool(read, { id: continuation.id, offset, ...caps });
+    assert.equal(part.isError, undefined, part.content[0].text);
+    saved += part.structuredContent.text;
+    offset = part.structuredContent.nextOffset;
+  } while (offset !== undefined);
+  assert.equal(saved.length, continuation.totalChars);
+  assert.deepEqual(JSON.parse(saved).validator, previousValidator);
+  assert.equal(JSON.parse(saved).changes.textCompared, false);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('the optional comparison note does not displace a previously fitting 304 result', async t => {
+  const finalUrl = 'https://e.io/a';
+  const inputUrl = 'https://publisher.example.org/article?p=' + 'a'.repeat(697);
+  const previousValidator = { url: finalUrl, preferMarkdown: false, etag: '"o"' };
+  const fetch = t.mock.method(globalThis, 'fetch', async target => target === inputUrl
+    ? new Response(null, { status: 302, headers: { location: finalUrl } })
+    : new Response(null, { status: 304 }));
+  const reply = await invoke({ url: inputUrl, previousValidator, previousText: '', maxOutputChars: 1000, maxUtf8Bytes: 1000 });
+  assert.equal(reply.isError, undefined, reply.content[0].text);
+  const view = reply.structuredContent;
+  assert.equal(Buffer.byteLength(reply.content[0].text), 980);
+  assert.equal(view.url, inputUrl);
+  assert.equal(view.finalUrl, finalUrl);
+  assert.deepEqual(view.validator, previousValidator);
+  assert.deepEqual(view.changes, { status: 'same', basis: 'http_etag', httpStatus: 304 });
+  assert.equal(view.continuation, undefined);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('archive growth cannot push a fitting 304 preview over a cursor digit boundary', async t => {
+  const finalUrl = 'https://e.io/a';
+  const caps = { maxOutputChars: 1000, maxUtf8Bytes: 1000, maxTokens: 1000 };
+  const fetch = t.mock.method(globalThis, 'fetch', async target => target !== finalUrl
+    ? new Response(null, { status: 302, headers: { location: finalUrl } })
+    : new Response(null, { status: 304 }));
+  const read = getTools('full').find(tool => tool.name === 'nue_mcp_read_output');
+  for (const [pad, etagLength, savedLength, compared] of [[635, 82, 999, undefined], [634, 83, 1020, false]]) {
+    const inputUrl = 'https://publisher.example.org/article?p=' + 'a'.repeat(pad);
+    const previousValidator = { url: finalUrl, preferMarkdown: false, etag: '"' + 'é'.repeat(etagLength) + '"' };
+    const reply = await invoke({ url: inputUrl, previousValidator, previousText: '', ...caps });
+    assert.equal(reply.isError, undefined, reply.content[0].text);
+    assert.equal(Buffer.byteLength(reply.content[0].text), 1000);
+    const { changes, continuation } = reply.structuredContent;
+    assert.equal(changes.textCompared, undefined);
+    assert.equal(continuation.totalChars, savedLength);
+    assert.equal(continuation.expiresInSeconds, 600);
+    let raw = '', offset = 0;
+    do {
+      const part = await callTool(read, { id: continuation.id, offset, ...caps });
+      assert.equal(part.isError, undefined, part.content[0].text);
+      raw += part.structuredContent.text;
+      offset = part.structuredContent.nextOffset;
+    } while (offset !== undefined);
+    assert.equal(raw.length, continuation.totalChars);
+    const saved = JSON.parse(raw);
+    assert.equal(saved.changes.textCompared, compared);
+    assert.equal(saved.finalUrl, finalUrl);
+    assert.deepEqual(saved.validator, previousValidator);
+  }
+  assert.equal(fetch.mock.callCount(), 4);
+});
