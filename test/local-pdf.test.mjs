@@ -133,3 +133,83 @@ test('a parseable HTTP 206 PDF prefix cannot assert changes to a later revision'
   assert.equal(partialUnreadable.content[0].text, unreadable.content[0].text);
   assert.deepEqual(calls, [null,etag,etag,null,etag,null,null]);
 });
+
+test('the Node MCP local PDF reader refuses a later-page link before fetching or revalidation', async t => {
+  const etag = '"fixture"';
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const conditional = new Headers(init.headers).get('if-none-match');
+    assert.equal(String(url).split('#',1)[0], uri);
+    calls.push({url, conditional});
+    if (conditional) return new Response(null, { status: 304, headers: {etag} });
+    return new Response(twoPagePdf(), { headers: { 'content-type': 'application/pdf', etag } });
+  });
+  const server = createServer({ toolset: 'full', apiKey: '' });
+  const client = new Client({ name: 'local-pdf-selector-contract', version: '1' });
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a); await client.connect(b);
+  t.after(async () => { await client.close(); await server.close(); });
+  const inspect = (url, extra) => client.callTool({
+    name: def.name, arguments: {url, engine: 'local', pdfPages: 1, maxChars: 1000, maxUtf8Bytes: 12000, ...extra},
+  });
+  const ok = reply => {
+    assert.equal(reply.isError, undefined, reply.content[0]?.text);
+    assert.deepEqual(reply.structuredContent, JSON.parse(reply.content[0].text));
+    return reply.structuredContent;
+  };
+  const bare = ok(await inspect(uri));
+  assert.equal(bare.url,uri);
+  assert.match(bare.text,/^# Page 1\n\nFirst page introduction/u);
+  for (const fragment of ['#page=1','#nameddest=Index','#page=2&zoom=100','#zoom=100&page=2','#doc#page=2','#page=%32']) {
+    const result = ok(await inspect(uri + fragment));
+    assert.equal(result.url,uri+fragment);
+    assert.equal(result.text,bare.text);
+    assert.deepEqual(result.pages,bare.pages);
+  }
+  const compared = {previousValidator:bare.validator,previousText:bare.text,changes:true};
+  assert.deepEqual(ok(await inspect(uri+'#page=1',compared)).changes,
+    {status:'same',basis:'http_etag',httpStatus:304,textCompared:false});
+  const callsBeforeRefusals = calls.length;
+  const withoutExtension = 'https://example.org/file/download?document=report';
+  for (const [address, extra] of [
+    [uri+'#page=2',{}],
+    [uri+'#page=35',{}],
+    [uri+'#page=0002',{}],
+    [uri+'#page=9007199254740992',{}],
+    [uri+'#page=2',{pdfPages:2}],
+    [uri+'#page=35',compared],
+    [withoutExtension+'#page=2',{}],
+  ]) {
+    const result = await inspect(address, extra);
+    assert.equal(result.isError,true);
+    assert.equal(result.structuredContent,undefined);
+    assert.equal(result.content.length,1);
+    assert.match(result.content[0].text,/^UNSUPPORTED: .*starts at page 1.*Remove the fragment and keep pdfPages/u);
+  }
+  assert.equal(calls.length,callsBeforeRefusals,'an unsupported page must not be fetched, parsed, or revalidated');
+  assert.equal(calls.at(-1).conditional,etag);
+});
+
+test('the later-page refusal only applies to the local PDF parsing mode', async t => {
+  const html = 'https://example.org/html-served-at-this.pdf';
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async url => {
+    calls.push(url);
+    if (String(url).split('#',1)[0] === uri)
+      return new Response(twoPagePdf(),{headers:{'content-type':'application/pdf'}});
+    assert.equal(url,html+'#page=2');
+    return new Response('<main><h1>A regular guide</h1><p>HTML with a legitimate fragment.</p></main>',
+      {headers:{'content-type':'text/html'}});
+  });
+  const htmlResult = await callTool(def,{url:html+'#page=2',engine:'local'},{readLocalPdf});
+  assert.equal(htmlResult.isError,undefined,htmlResult.content[0].text);
+  assert.equal(htmlResult.structuredContent.url,html+'#page=2');
+  assert.match(htmlResult.structuredContent.text,/HTML with a legitimate fragment/u);
+  const noLocalPdf = await callTool(def,{url:uri+'#page=2',pdfPages:1,engine:'local'},{});
+  assert.equal(noLocalPdf.isError,true);
+  assert.match(noLocalPdf.content[0].text,/^UNSUPPORTED: Local PDF inspection is unavailable on this deployment/u);
+  const noPdfPages = await callTool(def,{url:uri+'#page=2',engine:'local'},{readLocalPdf});
+  assert.equal(noPdfPages.isError,true);
+  assert.match(noPdfPages.content[0].text,/^UNSUPPORTED: direct fetch got a PDF/u);
+  assert.equal(calls.length,2);
+});
