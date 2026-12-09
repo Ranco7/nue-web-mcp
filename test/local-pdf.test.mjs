@@ -2,15 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readLocalPdf } from '../lib/pdf-extraction.mjs';
 import { getTools, callTool } from '../lib/tools.mjs';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createServer } from '../lib/server.mjs';
 
 const uri = 'https://example.org/handbook.pdf';
 const def = getTools('full').find(tool => tool.name === 'nue_mcp_inspect_page');
 
-function twoPagePdf() {
-  const contents = ['First page introduction.', 'Second page instructions.'].map(line => {
-    const stream = 'BT /F1 16 Tf 72 720 Td (' + line + ') Tj ET\n';
-    return '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream';
-  });
+function textStream(line) {
+  const stream = 'BT /F1 16 Tf 72 720 Td (' + line + ') Tj ET\n';
+  return '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream';
+}
+
+function twoPagePdf(first = 'First page introduction.', revised) {
+  const contents = [first, 'Second page instructions.'].map(textStream);
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>',
@@ -29,7 +34,13 @@ function twoPagePdf() {
   body += 'xref\n0 8\n0000000000 65535 f \n' +
     offsets.map(offset => String(offset).padStart(10, '0') + ' 00000 n \n').join('') +
     'trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
-  return body;
+  if (!revised) return body;
+  const prefix = body;
+  body += '6 0 obj\n' + textStream(revised) + '\nendobj\n';
+  const next = body.length;
+  body += 'xref\n6 1\n' + String(prefix.length).padStart(10, '0') + ' 00000 n \n' +
+    'trailer\n<< /Size 8 /Root 1 0 R /Prev ' + xref + ' >>\nstartxref\n' + next + '\n%%EOF\n';
+  return { prefix, body };
 }
 
 test('local inspection reads requested PDF pages with stable page numbers', async t => {
@@ -63,4 +74,62 @@ test('local inspection does not substitute HTML for a requested PDF', async t =>
   const result = await callTool(def, { url: uri, engine: 'local', pdfPages: 1 }, { readLocalPdf });
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /requires a PDF response/);
+});
+
+test('a parseable HTTP 206 PDF prefix cannot assert changes to a later revision', async t => {
+  const { prefix, body } = twoPagePdf('Prior report headline.', 'Final report headline.');
+  assert.deepEqual([prefix.length, body.length], [875, 1071]);
+  const address = 'https://publisher.example.org/reports/financial-results.pdf';
+  const etag = '"one-immutable-representation"';
+  const calls = [];
+  let status = 200, malformed = false;
+  t.mock.method(globalThis, 'fetch', async (target, init) => {
+    assert.equal(target, address);
+    const headers = new Headers(init.headers);
+    assert.ok(!headers.has('range') && !headers.has('if-range'));
+    calls.push(headers.get('if-none-match'));
+    if (status === 304) return new Response(null, { status, headers: { etag } });
+    return new Response(malformed ? '%PDF-1.4\n' : status === 206 ? prefix : body, { status, headers: {
+      'content-type': 'application/pdf', etag,
+      ...(status === 206 && { 'content-range': malformed ? 'bytes 0-8/1071' : 'bytes 0-874/1071' }),
+    } });
+  });
+  const server = createServer({ toolset: 'full', apiKey: '' });
+  const client = new Client({ name: 'incremental-pdf-fixture', version: '1' });
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a); await client.connect(b);
+  t.after(async () => { await client.close(); await server.close(); });
+  const args = { url: address, engine: 'local', pdfPages: 2, maxChars: 5000, maxOutputChars: 12000, maxUtf8Bytes: 12000 };
+  const inspect = extra => client.callTool({ name: 'nue_mcp_inspect_page', arguments: { ...args, ...extra } });
+  function ok(reply) {
+    assert.equal(reply.isError, undefined, reply.content[0]?.text);
+    assert.deepEqual(reply.structuredContent, JSON.parse(reply.content[0].text));
+    return reply.structuredContent;
+  }
+  const full = ok(await inspect());
+  assert.match(full.text, /Final report headline/u);
+  assert.doesNotMatch(full.text, /Prior report headline/u);
+  assert.equal(full.pdfTotalPages, 2);
+  assert.deepEqual(full.pages.map(p => p.pageNumber), [1,2]);
+  const compare = { previousText: full.text, previousValidator: full.validator, changes: true };
+  assert.equal(ok(await inspect(compare)).changes.status, 'same');
+  status = 206;
+  const observed = ok(await inspect(compare));
+  assert.match(observed.partialSource, /^HTTP 206/u);
+  assert.match(observed.text, /Prior report headline/u);
+  assert.deepEqual(observed.changes, { status: 'unavailable', reason: 'partial_response', httpStatus: 206 });
+  for (const key of ['validator','nextOffset','sourceContinuation','pages','pdfTotalPages','evidence'])
+    assert.ok(!Object.hasOwn(observed,key),key);
+  const offset = await inspect({ offset: 8 });
+  assert.ok(offset.isError);
+  assert.match(offset.content[0].text, /PARTIAL_RESPONSE:.*HTTP 206.*offset/u);
+  status = 304;
+  assert.deepEqual(ok(await inspect(compare)).changes, { status: 'same', basis: 'http_etag', httpStatus: 304, textCompared: false });
+  malformed = true; status = 200;
+  const unreadable = await inspect();
+  status = 206;
+  const partialUnreadable = await inspect();
+  assert.ok(unreadable.isError && partialUnreadable.isError);
+  assert.equal(partialUnreadable.content[0].text, unreadable.content[0].text);
+  assert.deepEqual(calls, [null,etag,etag,null,etag,null,null]);
 });

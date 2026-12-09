@@ -217,8 +217,15 @@ test('no old archive, serialized JSON, non-plain response, partial range or supp
       headers: { 'content-type': mime, 'x-nue-snapshot-kind': 'inspect-direct-text-v1',
         'x-nue-snapshot-source-url': url, ...(options.range && { 'content-range': options.range }) } });
   });
-  for (const _ of faux) {
+  for (const [, , options] of faux) {
     const first = ok(await call('inspect_page', inspect(url)));
+    if (options.status === 206) {
+      assert.match(first.partialSource, /^HTTP 206/u);
+      assert.ok(first.text.includes(target));
+      assert.deepEqual(first.extraction, { status: 'unavailable', reason: 'partial_response' });
+      assert.equal(first.continuation, undefined);
+      continue;
+    }
     assert.ok(first.extraction.source);
     const { id } = first.extraction.source;
     assert.ok(ok(await call('read_output', { id })).text.includes(target));
