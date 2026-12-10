@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { startHttpServer } from '../lib/http.mjs';
+import { decodeResearchCheckpoint, hasSectionAcquisition } from '../lib/research-checkpoint-proof.mjs';
 
 const searchUrl = 'https://search.example.org/mcp';
 const publisher = 'https://docs.example.org';
@@ -183,6 +184,29 @@ test('an unresolved first anchor cannot prime the next anchor in the same run',a
     body:document({missingIntro:n===1,revised:n>1})})});
   const state=await fixture.start(3);
   assert.deepEqual(fixture.upstreamRequests,['/archive','/manual','/manual']);
-  assert.equal(state.sources.find(source=>source.url===intro).passageScope,undefined);
+  const fallback = state.sources.find(source => source.requestedUrl === intro);
+  assert.equal(fallback.url, manual);
+  assert.equal(fallback.fragmentStatus, 'unresolved');
+  assert.equal(fallback.passageScope, undefined);
   assert.ok(evidence(state,edit).passages.length);
+});
+
+test('a final HTTP 206 is charged but does not prime another anchor or attach pending evidence',async t=>{
+  const prefix = '<title>Cobalt manual</title><main>';
+  const body = document(), fragment = body.slice(prefix.length, -7);
+  const fixture=await connect(t,{reader:'direct',respond:(_,n)=>n===1 ? {
+    status:206, body:fragment, headers:{'content-range':'bytes '+prefix.length+'-'+(body.length-8)+'/'+body.length},
+  } : {body}});
+  const state=await fixture.start(3);
+  assert.deepEqual(fixture.upstreamRequests,['/archive','/manual','/manual']);
+  assert.equal(state.status,'completed');
+  assert.deepEqual(state.used,{providers:2,pages:3});
+  assert.equal(state.pageProgress.settledAttempts,3);
+  assert.equal(state.pageProgress.deduplicatedSources,2);
+  assert.deepEqual(state.errors.map(x=>[x.url,x.code]),[[intro,'PARTIAL_RESPONSE']]);
+  assert.deepEqual(state.sources.map(row=>row.url),[archive,edit]);
+  assert.equal(evidence(state,edit).reader,'direct');
+  const saved=decodeResearchCheckpoint(await readFile(join(fixture.researchDir,state.threadId+'.json'),'utf8'));
+  assert.equal(hasSectionAcquisition(saved.sources[1]),true);
+  assert.ok(saved.sources.every(row=>row.url!==intro));
 });
