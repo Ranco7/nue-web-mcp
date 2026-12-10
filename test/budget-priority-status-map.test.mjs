@@ -90,7 +90,10 @@ test('research progress is optional at the exact old character boundary and both
 
   const short = await f.status({ maxOutputChars: boundary - 1 });
   assert.equal(short.status, f.legacy.status);
-  assert.deepEqual(short.pageProgress, f.full.pageProgress, 'use slack in a genuinely clipped status');
+  assert.deepEqual(short.sources[0].passages, f.legacy.sources[0].passages);
+  const { threadId, status, phase, continuation, sources } = short;
+  assert.ok(JSON.stringify({ threadId, status, phase, continuation, sources, pageProgress: f.full.pageProgress }).length > boundary - 1);
+  assert.equal(short.pageProgress, undefined, 'a whole quote takes precedence over telemetry when both cannot fit');
   assert.equal(saves.length, 1, 'save exactly the snapshot represented by the returned cursor');
   const beforeRead = f.calls;
   const raw = await readAll(short.continuation);

@@ -253,7 +253,7 @@ test('Research SDK retains exact verified offsets at normal budget and does not 
     assert.notEqual(compact.status, 'running');
     const wide = await call({ action: 'status', threadId }, 15000);
     const [row] = wide.sources;
-    assert.equal(row.url, target);
+    assert.equal(row.url, verified ? target : doc);
     assert.equal(row.reader, 'direct');
     assert.deepEqual(row.passages.map(p => p.text), [q]);
     const canonical = source(html);
@@ -264,9 +264,12 @@ test('Research SDK retains exact verified offsets at normal budget and does not 
       assert.equal(row.passageScope.end, canonical.indexOf('## Next heading'));
     } else {
       assert.equal(row.passageScope, undefined);
+      assert.equal(row.requestedUrl, target);
+      assert.equal(row.fragmentStatus, 'unresolved');
     }
+    assert.equal(wide.coverage[0].quotedSources, 1);
     for (const preview of compact.sources ?? []) {
-      assert.equal(preview.url, target);
+      assert.equal(preview.url, row.url);
       if (preview.passageScope) assert.deepEqual(preview.passageScope, row.passageScope);
     }
     assert.deepEqual(requests, [endpoint, target]);
