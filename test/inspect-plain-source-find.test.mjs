@@ -219,10 +219,11 @@ test('no old archive, serialized JSON, non-plain response, partial range or supp
   });
   for (const [, , options] of faux) {
     const first = ok(await call('inspect_page', inspect(url)));
-    if (options.status === 206) {
-      assert.match(first.partialSource, /^HTTP 206/u);
+    if (options.range) {
+      assert.match(first.partialSource, options.status === 206 ? /^HTTP 206/u : /^HTTP 200 with Content-Range/u);
       assert.ok(first.text.includes(target));
       assert.deepEqual(first.extraction, { status: 'unavailable', reason: 'partial_response' });
+      assert.equal(first.validator, undefined);
       assert.equal(first.continuation, undefined);
       continue;
     }

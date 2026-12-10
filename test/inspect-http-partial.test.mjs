@@ -59,7 +59,7 @@ test('a final direct 206 does not compare a full previous extraction or mint an 
   let status=200;
   const calls=publisher(t,()=>status===304?new Response(null,{status,headers:{etag}}):
     new Response(status===206?suffix:html,{status,headers:{'content-type':'text/html; charset=utf-8',etag,
-      'content-range':status===206?contentRange:'bytes 0-5/400'}}));
+      ...(status===206&&{'content-range':contentRange})}}));
   const full=ok(await inspect({...cap(16000)}));
   assert.ok(full.text.includes('Edition header')&&full.text.includes(needle));
   assert.deepEqual(full.validator,validate);
@@ -139,7 +139,7 @@ test('only the selected final acquisition decides coverage, including the existi
     assert.equal(item.url,alternate);
     if(item.accept.startsWith('text/markdown'))return new Response(null,{status:406,headers:{'content-range':'bytes 7-9/90'}});
     return new Response(body,{status:partial?206:200,headers:{'content-type':'text/plain; charset=utf-8',etag,
-      'content-range':'bytes 10-3999/8000'}});
+      ...(partial&&{'content-range':'bytes 10-3999/8000'})}});
   });
   const first=ok(await inspect({preferMarkdown:true,maxChars:1000,...cap(8000)}));
   assert.equal(first.partialSource,undefined);assert.equal(first.finalUrl,alternate);
