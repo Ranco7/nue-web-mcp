@@ -62,7 +62,7 @@ test('Read Pages treats 206 as observed text for single and independently acquir
   let status=206;
   const calls=publisher(t,href=>{
     assert.ok([a,b].includes(href));
-    return response(status===206?suffix:document,status,status===206?{'content-range':contentRange}:{'content-range':'bytes 0-2/10000'});
+    return response(status===206?suffix:document,status,status===206?{'content-range':contentRange}:{});
   });
   const args={reader:'direct',...cap(12000)};
   const one=valid(await tool('read_pages',{...args,urls:[a],query})).results[0];

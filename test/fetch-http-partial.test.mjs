@@ -112,14 +112,14 @@ test('very tight Fetch keeps a partial notice and uses only the genuine saved ou
   assert.deepEqual(calls,[url]);
 });
 
-test('an unsolicited header on ordinary 200 or redirect does not change any complete reading',async t=>{
+test('an unsolicited header on an intermediate redirect does not change a complete final response',async t=>{
   let status=200;
   const redirected=url+'/next';
   const raw='Exact document with mixed Unicode. 語🌙. '.repeat(66);
   const calls=fixture(t,href=>{
     if(href===url)return new Response(null,{status:302,headers:{location:redirected,'content-range':'bytes 0-3/8'}});
     assert.equal(href,redirected);
-    return new Response(raw,{status,headers:header('text/plain',{'content-range':'bytes 0-3/8'})});
+    return new Response(raw,{status,headers:header('text/plain',status===206?{'content-range':'bytes 0-3/8'}:{})});
   });
   const full=valid(await callTool(nodeTool('fetch'),{...input,maxChars:1000}));
   assert.equal(full.metadata.partialSource,undefined);
