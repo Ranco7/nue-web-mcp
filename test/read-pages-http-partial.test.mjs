@@ -343,3 +343,47 @@ test('the existing Cache API sees the same retained JSON and still reloads an ev
   assert.equal(await archived(out.continuation),packed);
   assert.ok(matches.includes(cacheKey));
 });
+
+test('mixed previews keep selected input order when two signature requests cite the same document',async t=>{
+  const piece=url+'/observed', get=url+'#get(Key)', set=url+'#set(Key)', miss=url+'#missing';
+  const urls=[piece,set,gone,get,miss], inputOf=row=>row.requestedUrl??
+    (row.url+(row.unresolvedFragment??row.unscopedFragment??''));
+  publisher(t,href=>{
+    if(href===piece)return new Response('Only these received bytes are observable. '.repeat(3),{
+      headers:{'content-type':'text/plain','content-range':'bytes 0-5/100'},
+    });
+    if(href===gone)return response('Gone',404);
+    assert.ok([get,set,miss,url].includes(href),href);
+    return response(document,200);
+  });
+  // A literal query on one input also exercises evidence-first packing; a
+  // different input can have the same document citation but different scope.
+  const runs=[
+    {urls:[piece,get]}, {urls:[get,piece]},
+    {urls}, {urls,sourceQueries:[{url:miss,query}]},
+  ];
+  for (const args of runs) {
+    for(const n of [1000,2000,5000]){
+      const r=await tool('read_pages',{reader:'direct',maxChars:5000,...args,...cap(n)});
+      assert.ok(Buffer.byteLength(r.content[0].text)<=n);
+      const out=valid(r), shown=out.results.map(inputOf);
+      assert.deepEqual(shown,args.urls.filter(x=>shown.includes(x)));
+      if(n===2000&&args.urls.length===2){
+        assert.deepEqual(shown,args.urls);
+        assert.equal(out.results.find(row=>row.url===url).unscopedFragment,'#get(Key)');
+      }
+      if(n===5000)assert.deepEqual(shown,args.urls);
+      const saved=valid(await tool('read_output',{id:out.continuation.id,...cap(100000)}));
+      assert.equal(saved.nextOffset,undefined);
+      const raw=JSON.parse(saved.text);
+      assert.deepEqual(raw.results.map(inputOf),args.urls);
+      assert.match(raw.results.find(row=>row.url===piece).partialSource,/Content-Range/u);
+      assert.equal(raw.results.find(row=>row.requestedUrl===get).fragmentStatus,'not_scoped');
+      if(args.sourceQueries){
+        const found=valid(await tool('read_output',{id:out.continuation.id,sourceUrl:miss,find:needle,...cap(2200)}));
+        assert.ok(found.matches.length);
+        assert.ok(found.matches.every(row=>row.url===url&&inputOf(row)===miss));
+      }
+    }
+  }
+});
