@@ -1,10 +1,11 @@
+import { publicToolName } from '../lib/tool-names.mjs';
 import { createSearchCache } from '../lib/search-cache.mjs';
 import { z } from 'zod';
 import { getTools, getInstructions, SERVER_INFO, callTool } from '../lib/tools.mjs';
 import { timingSafeEqual, readBoundedBytes } from '../lib/util.mjs';
 const PROTOCOLS = ['2025-03-26', '2025-06-18', '2025-11-25'];
 const toolMetadata = ({ name, title, description, input, output, annotations }) => ({
-  name, title, description, annotations,
+  name: publicToolName(name), title, description, annotations,
   inputSchema: z.toJSONSchema(input, { io: 'input', target: 'draft-7' }),
   outputSchema: z.toJSONSchema(output, { target: 'draft-7' }),
 });
@@ -38,7 +39,8 @@ async function matches(a, b) {
 }
 const searchCaches = new WeakMap();
 async function invoke(defs, params, env, signal) {
-  const def = defs.find((t) => t.name === params?.name);
+  const name = publicToolName(params?.name);
+  const def = defs.find((t) => publicToolName(t.name) === name);
   if (!def) return toolError('BAD_REQUEST: unknown tool');
   const args = def.input.safeParse(params.arguments ?? {});
   if (!args.success) return toolError('BAD_REQUEST: ' + args.error.message);

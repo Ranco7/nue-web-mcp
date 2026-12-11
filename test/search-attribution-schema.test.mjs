@@ -69,7 +69,7 @@ for(const platform of ['node','worker']){
     t.mock.method(globalThis,'fetch',()=>assert.fail('tools/list should not call a provider'));
     const client=await connect(t,platform);
     const {tools}=await client.listTools();
-    assertAttribution(tools.find(t=>t.name===def.name).outputSchema);
+    assertAttribution(tools.find(t=>t.name==='nue_mcp_search_with_controls').outputSchema);
   });
 
   test(platform+': dispatched first is not fastest or ranked attribution, including compact and continuation',async t=>{

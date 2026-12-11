@@ -46,7 +46,7 @@ test('Full locator finds its first raw archived match, with UTF-16 coordinates a
   const large='織'.repeat(459952) + main + '\n'+note+' following reprint.';
   const {id}=await sourceSnapshot(large);
   const f=await surface(t);
-  const tool=(await f.list()).tools.find(x=>x.name==='nue_mcp_read_output');
+  const tool=(await f.list()).tools.find(x=>x.name==='nue_mcp_read_saved_output');
   assert.ok(tool.inputSchema.properties.findArchive);
   assert.ok(tool.outputSchema.properties.archiveMatch);
   const out=await f.call('read_output',{id,findArchive:note,...budget});
@@ -116,7 +116,7 @@ test('serialized JSON uses serialized spelling and no longer readable bytes than
 
 test('Lite keeps its existing offset-only tool schema',async t=>{
   const f=await surface(t,'lite');
-  const tool=(await f.list()).tools.find(x=>x.name==='nue_mcp_read_output');
+  const tool=(await f.list()).tools.find(x=>x.name==='nue_mcp_read_saved_output');
   assert.equal(tool.inputSchema.properties.findArchive,undefined);
   assert.equal(tool.outputSchema.properties.archiveMatch,undefined);
   const {id}=await sourceSnapshot('first plain page');
