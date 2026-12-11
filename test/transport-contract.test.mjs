@@ -52,7 +52,7 @@ test('stdio, Streamable HTTP and Worker expose the expected Full tools', async t
     }
   }
   assert.deepEqual(names[1], names[0]);
-  assert.deepEqual(names[2], names[0].filter(name => name !== 'nue_mcp_research'));
+  assert.deepEqual(names[2], names[0].filter(name => name !== 'nue_mcp_research_job'));
 });
 
 test('Worker negotiates unknown initialization versions and rejects invalid requests', async () => {

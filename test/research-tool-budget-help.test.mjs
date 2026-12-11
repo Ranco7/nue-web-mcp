@@ -6,7 +6,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {createServer} from '../lib/server.mjs';
 import worker from '../src/worker.mjs';
 
-const name='nue_mcp_research';
+const name='nue_mcp_research_job';
 test('only Node Full publishes charged-attempt accounting and the unused-allowance formula',async t=>{
   const client=new Client({name:'research-budget-help',version:'1'});
   const server=createServer({toolset:'full',apiKey:'',defaultPreset:'none'});
@@ -48,6 +48,6 @@ test('authenticated Worker Full and Lite keep their catalogues without persisten
     const {tools}=await client.listTools();
     assert.equal(tools.some(tool=>tool.name===name),false);
     assert.equal(tools.length,mode==='full'?9:3);
-    assert.ok(tools.some(tool=>tool.name==='nue_mcp_read_output'));
+    assert.ok(tools.some(tool=>tool.name==='nue_mcp_read_saved_output'));
   }
 });
