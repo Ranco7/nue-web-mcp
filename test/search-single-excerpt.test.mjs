@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { callTool, getTools } from '../lib/tools.mjs';
+
+const search = getTools('full').find(tool => tool.name === 'nue_mcp_search_web');
+const read = getTools('full').find(tool => tool.name === 'nue_mcp_read_output');
+const url = 'https://example.org/notice';
+
+function fixture(t) {
+  let snippet, calls = 0;
+  t.mock.method(performance, 'now', () => 0);
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    assert.equal(String(input), 'https://api.keenable.ai/v1/search/public');
+    assert.equal(JSON.parse(init.body).max_results, 1);
+    calls++;
+    return Response.json({ results: [{ url, title: 'Notice', snippet }] });
+  });
+  async function run(tool, args) {
+    const r = await callTool(tool, args);
+    assert.equal(r.isError, undefined, r.content[0].text);
+    assert.deepEqual(JSON.parse(r.content[0].text), r.structuredContent);
+    return r.structuredContent;
+  }
+  return {
+    async search(text, args = {}) {
+      snippet = text;
+      const before = calls;
+      const view = await run(search, { query: 'orchid', providers: ['keenable'], mode: 'single', limit: 1, ...args });
+      assert.equal(calls, before + 1);
+      return view;
+    },
+    async saved({ continuation: { id, totalChars } }) {
+      const before = calls;
+      let text = '', offset = 0;
+      do {
+        const part = await run(read, { id, offset, maxUtf8Bytes: 1000 });
+        assert.equal(part.offset, text.length);
+        text += part.text;
+        offset = part.nextOffset;
+      } while (offset !== undefined);
+      assert.equal(calls, before);
+      assert.equal(text.length, totalChars);
+      return JSON.parse(text);
+    },
+  };
+}
+
+test('only spare bytes can restore the complete single snippet and its returned coverage', async t => {
+  const f = fixture(t);
+  const text = 'a'.repeat(799) + '🌙\r\nNo orchid is permitted.';
+  const full = await f.search(text);
+  assert.equal(full.results[0].snippet, text);
+  assert.equal(full.coverage.selected.relevant, 0);
+  assert.equal(full.coverage.returned.relevant, 1);
+  assert.equal(full.coverage.firstResultTermOverlap, undefined);
+  assert.deepEqual(full.truncation, { resultLimit: false, responseBudget: false, excerptPreview: false });
+  const saved = await f.saved(full);
+  assert.deepEqual(saved.coverage, full.coverage);
+  assert.equal(saved.results[0].snippet, text);
+
+  const longer = '文'.repeat(1200);
+  const size = Buffer.byteLength(JSON.stringify(await f.search(longer)));
+  const exact = await f.search(longer, { maxUtf8Bytes: size });
+  const tight = await f.search(longer, { maxUtf8Bytes: size, maxTokens: size - 1 });
+  assert.equal(exact.results[0].snippet, longer);
+  assert.equal(tight.results[0].snippet, longer.slice(0, 800));
+  assert.deepEqual(tight.truncation, { ...exact.truncation, excerptPreview: true });
+  assert.deepEqual(tight.attempts, exact.attempts);
+  assert.deepEqual(tight.providerOutcomes, exact.providerOutcomes);
+  assert.deepEqual(tight.coverage, exact.coverage);
+  assert.deepEqual(await f.saved(tight), await f.saved(exact));
+});
+
+test('the per-result ceiling, retained truncation, selected code and merge previews survive', async t => {
+  const f = fixture(t);
+  const text = 'x'.repeat(2800);
+  assert.equal((await f.search(text)).results[0].snippet, text);
+  for (const [source, args] of [[text + 'x'], ['x'.repeat(24001)], [text, { mode: 'merge' }]]) {
+    const view = await f.search(source, args);
+    assert.equal(view.results[0].snippet.length, 800);
+    assert.equal(view.truncation.excerptPreview, true);
+    const saved = await f.saved(view);
+    assert.equal(saved.truncation.excerptPreview, source.length > 24000);
+    assert.equal(saved.results[0].snippet, source.slice(0, 24000));
+  }
+  const code = '~~~js\r\nconst orchid = 2;\r\n~~~';
+  const article = 'a'.repeat(900) + '\r\n' + code;
+  const selected = await f.search(article);
+  assert.equal(selected.results[0].snippet, code);
+  assert.equal((await f.saved(selected)).results[0].snippet, article);
+});
+
+test('whitespace alone never expands a preview; keep the complete saved text otherwise', async t => {
+  const f = fixture(t);
+  const shown = 'The exception is not permitted. '.repeat(25);
+  const blanks = [' ', '\u3000'.repeat(2000), '\u00a0', '\u202f', '\r\n', ' \t\r\n\u2028\u2029\u3000'];
+  for (const suffix of blanks) {
+    const text = shown + suffix;
+    const view = await f.search(text);
+    assert.equal(view.results[0].snippet, shown);
+    assert.equal(view.truncation.excerptPreview, true);
+    assert.equal((await f.saved(view)).results[0].snippet, text);
+  }
+  for (const suffix of ['\r\n\u3000not permitted.\u00a0 ', '\u202f。 ', '\u3000'.repeat(1999) + '字']) {
+    const text = shown + suffix;
+    const view = await f.search(text);
+    assert.equal(view.results[0].snippet, text);
+    assert.equal(view.truncation.excerptPreview, false);
+    assert.equal((await f.saved(view)).results[0].snippet, text);
+  }
+});
+
+test('reader visibility checks only the extra suffix, never the returned or archived text', async t => {
+  const f = fixture(t);
+  const shown = 'The exception is not permitted. '.repeat(25);
+  const empty = '\r\n\u3000\u200b\u202e\u2066\u2069\u202f\t';
+  for (const [suffix, restore] of [
+    ['\u200b'.repeat(2000), false],
+    [empty.repeat(200), false],
+    [empty + '👩‍💻' + empty, true],
+    ['\u200b'.repeat(1999) + '字', true],
+  ]) {
+    const text = shown + suffix;
+    const view = await f.search(text);
+    assert.equal(view.results[0].snippet, restore ? text : shown);
+    assert.equal(view.truncation.excerptPreview, !restore);
+    assert.equal((await f.saved(view)).results[0].snippet, text);
+  }
+});
