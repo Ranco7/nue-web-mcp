@@ -2,9 +2,13 @@
 
 [简体中文](README.md) · English
 
-Nue MCP is an MCP server that lets an Agent search the public web, open links and check claims against the original text.
+> “Where does it say that?”　ฅ(๑• . •๑)ฅ “Right here, under my paw.”
 
-The default **Lite** toolset has three tools. [Run it from source](#run-from-source) without a provider API key, or [enable Full](#enable-full) for source filters, batch reads and exact phrase searches.
+Nue is an MCP server that lets an Agent search the public web, read pages and posts, and check a claim against the original text.
+
+**We recommend [Full](#enable-full).** Filter by domain, read up to eight pages at once and find exact phrases in the extracted text. The [setup examples](#run-from-source) set `NUE_TOOLSET=full`. No provider API key is needed to get started.
+
+The server defaults to **Lite** when `NUE_TOOLSET` is unset. Both toolsets include these three tools:
 
 | Task | Tool | How to use it |
 | --- | --- | --- |
@@ -33,6 +37,7 @@ Let the client launch the [stdio process](bin/stdio.mjs). For clients using `mcp
   "mcpServers": {
     "nue": {
       "command": "node",
+      "env": { "NUE_TOOLSET": "full" },
       "args": ["/absolute/path/to/nue-web-mcp/bin/stdio.mjs"]
     }
   }
@@ -44,7 +49,7 @@ Let the client launch the [stdio process](bin/stdio.mjs). For clients using `mcp
 Alternatively, start the [HTTP server](bin/http.mjs) from the repository root. It listens on `0.0.0.0:8787` by default. Bind to loopback as shown below and set `PORT` to change the port.
 
 ```sh
-HOST=127.0.0.1 npm start
+NUE_TOOLSET=full HOST=127.0.0.1 npm start
 ```
 
 Check the server from another terminal on the same machine.
@@ -93,9 +98,15 @@ Each JSON block below is the `params` object of an MCP `tools/call` request. The
 }
 ```
 
-Look for a match in `results[].passages`. Check the following word, `HEAD`, in `after` when available or in the manual itself. If `fragmentStatus` is `unresolved` or `not_scoped`, cite the returned `url` and avoid attributing the passage to an unverified section.
+> “By default, if `--staged` is given, the contents are restored from **`HEAD`**…”　⊂(๑• . •๑)ฅ
+
+The answer is just outside the match. In `results[].passages`, `text` ends at `from` and the first word in `after` is `HEAD`. If `after` is missing, check the [manual](https://git-scm.com/docs/git-restore).
+
+If `fragmentStatus` is `unresolved` or `not_scoped`, cite the returned `url` and avoid attributing the passage to an unverified section.
 
 ## Continue reading
+
+**Nue keeps two bookmarks.** `continuation` marks your place in a saved result. `sourceContinuation` marks your place on the original page.
 
 - **Recover saved output.** Pass `continuation.id` and `continuation.offset` (if present) as `id` and `offset` to `nue_mcp_read_saved_output`. Keep the same `id` and use each `nextOffset` as `offset` until it disappears. Node.js keeps results in process memory for up to 10 minutes. A restart or eviction can remove them sooner. On `OUTPUT_EXPIRED`, repeat the original call.
 - **Read further into the source (Full).** Call `nue_mcp_fetch` again with the exact arguments from `metadata.sourceContinuation.arguments` (single page) or `results[i].sourceContinuation.arguments` (batch). This reads the source again. On `SOURCE_CHANGED`, start from the beginning. Exa checks only the text before the offset, and `observedChars` measures only the text acquired in that read.
@@ -103,7 +114,9 @@ Look for a match in `results[].passages`. Check the following word, `HEAD`, in `
 
 ## Enable Full
 
-Set `NUE_TOOLSET=full` on the server, restart it and refresh the client’s tool list. For stdio, add `"env": {"NUE_TOOLSET": "full"}` alongside `command`. For HTTP, start with `NUE_TOOLSET=full HOST=127.0.0.1 npm start`.
+The setup examples above already enable Full. For an existing installation, set `NUE_TOOLSET=full` on the server, restart it and refresh the client’s tool list. If you see `nue_mcp_read_pages`, Full is on. To use Lite, unset the variable, restart and refresh.
+
+Just a quick lookup? In Full, pass `preset: "fast"` to `nue_mcp_search` for a smaller search budget without changing your toolset.
 
 On Node.js, Full keeps the three Lite tools and adds seven more.
 

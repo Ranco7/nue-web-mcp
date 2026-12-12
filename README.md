@@ -2,9 +2,13 @@
 
 简体中文 · [English](README.en.md)
 
-Nue MCP 是一个 MCP 服务器，供 Agent 搜索公开网页、读取链接、核对原文。
+> 「这话写在哪儿呀？」　ฅ(๑• . •๑)ฅ 「喏，爪爪底下这句。」
 
-默认的 **Lite** 提供三个工具，无需供应商密钥即可[从源码启动](#从源码启动)。筛选来源、批量阅读或逐字查找时，可[启用 Full](#启用-full)。
+Nue 是给 Agent 用的 MCP 服务器。它能搜索公开网页、读帖子，还能回到原文，找出你想核对的那句话。
+
+**推荐先用 [Full](#启用-full)**。它能按域名筛选来源、一次读 1–8 个网页，还能在提取的文字里逐字查找。[从源码启动](#从源码启动)无需供应商密钥，下面的示例已设置 `NUE_TOOLSET=full`。
+
+不设置 `NUE_TOOLSET` 时，服务器默认使用 **Lite**。下面三个工具，Lite 和 Full 都有：
 
 | Agent 要做什么 | 工具 | 用法 |
 | --- | --- | --- |
@@ -33,6 +37,7 @@ npm ci
   "mcpServers": {
     "nue": {
       "command": "node",
+      "env": { "NUE_TOOLSET": "full" },
       "args": ["/absolute/path/to/nue-web-mcp/bin/stdio.mjs"]
     }
   }
@@ -44,7 +49,7 @@ npm ci
 也可以从仓库根目录启动 [HTTP 服务](bin/http.mjs)。默认监听 `0.0.0.0:8787`，以下命令只监听本机。可用 `PORT` 改端口。
 
 ```sh
-HOST=127.0.0.1 npm start
+NUE_TOOLSET=full HOST=127.0.0.1 npm start
 ```
 
 在同一台机器的另一个终端检查服务。
@@ -93,9 +98,15 @@ curl -fsS http://127.0.0.1:8787/health
 }
 ```
 
-在 `results[].passages` 中查看匹配文本。若有 `after`，可直接核对后文中的 `HEAD`，也可回到手册确认。若 `fragmentStatus` 为 `unresolved` 或 `not_scoped`，请引用返回的 `url`，不要把原句归到未经确认的章节。
+> “By default, if `--staged` is given, the contents are restored from **`HEAD`**…”　⊂(๑• . •๑)ฅ
+
+答案恰好在匹配范围外。看 `results[].passages`：`text` 到 `from` 为止，`after` 里的第一个词 `HEAD` 就是默认来源。若没有 `after`，请回到[手册](https://git-scm.com/docs/git-restore)核对。
+
+若 `fragmentStatus` 为 `unresolved` 或 `not_scoped`，请引用返回的 `url`，不要把原句归到未经确认的章节。
 
 ## 继续读取
+
+**Nue 有两枚书签。** `continuation` 夹在已保存的结果里，`sourceContinuation` 夹在原网页里。
 
 - **取回已保存的结果。** 把顶层 `continuation.id` 和 `continuation.offset`（如有）作为 `id`、`offset` 传给 `nue_mcp_read_saved_output`。之后沿用同一 `id`，把 `nextOffset` 作为下次的 `offset`，直到它不再出现。Node.js 进程在内存中保存结果，最长 10 分钟，进程重启或容量不足可能导致提前失效。遇到 `OUTPUT_EXPIRED` 就重新执行原调用。
 - **接着读原网页（Full）。** 把 `metadata.sourceContinuation.arguments`（单页）或 `results[i].sourceContinuation.arguments`（批量）原样传给 `nue_mcp_fetch`。这会重新访问来源。遇到 `SOURCE_CHANGED` 就从头读。Exa 只校验续读位置之前的文本，`observedChars` 只计本次取得的内容。
@@ -103,7 +114,9 @@ curl -fsS http://127.0.0.1:8787/health
 
 ## 启用 Full
 
-设置服务端环境变量 `NUE_TOOLSET=full`，重启后刷新客户端工具列表。stdio 可在 `command` 同级加入 `"env": {"NUE_TOOLSET": "full"}`。HTTP 可用 `NUE_TOOLSET=full HOST=127.0.0.1 npm start` 启动。
+上面的启动示例已经启用 Full。已有配置只需在服务端设置 `NUE_TOOLSET=full`，重启服务并刷新客户端工具列表。看到 `nue_mcp_read_pages` 就说明 Full 已启用。想用 Lite，去掉这个环境变量再重启、刷新即可。
+
+偶尔只想快查一下？在 Full 里给 `nue_mcp_search` 传 `preset: "fast"`，就能用较小的搜索预算，工具列表照旧。
 
 Node.js 的 Full 保留 Lite 的三个工具，并增加以下七个。
 
