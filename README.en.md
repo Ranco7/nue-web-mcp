@@ -1,42 +1,32 @@
-# Nue Web MCP
+# Nue MCP
 
 [简体中文](README.md) · English
 
-Nue Web MCP is an MCP server for reading web content and searching the web from AI agents. A URL is enough to read a page. A question or a few keywords is enough to search.
+Nue MCP is an MCP server that lets an Agent search the public web, open links and check claims against the original text.
 
-## Why Nue exists
+The default **Lite** toolset has three tools. [Run it from source](#run-from-source) without a provider API key, or [enable Full](#enable-full) for source filters, batch reads and exact phrase searches.
 
-It started with a meme on X that I wanted to share with an agent. I could open the link, but the agent would often see only a sign-in page. I'd end up taking a screenshot or copying the post. I wanted to paste the link and talk about what was in it.
-
-## Core usage
-
-| Task | Minimum input | Output |
+| Task | Tool | How to use it |
 | --- | --- | --- |
-| Read a link | `url` | Page text or structured content from a public post. Nue selects the reader automatically. |
-| Search the web | `query` | Source links and excerpts ranked by relevance. |
+| Find sources | `nue_mcp_search` | Pass a `query` to get ranked links and excerpts. |
+| Read a page or public post | `nue_mcp_fetch` | Pass a `url` or a result’s `id`. The response includes `text` and identifies the reader in `metadata.extractor`. |
+| Recover a clipped result | `nue_mcp_read_saved_output` | Use the `id` and optional `offset` in `continuation` to read saved content without revisiting the site. |
 
-```js
-nue_mcp_fetch({ url: "https://example.org/" })
-nue_mcp_search({ query: "How do I undo the last Git commit but keep the changes?" })
-```
+For supported public X links, Nue tries FxTwitter first. Set `replies: true` to request replies on X, Reddit or V2EX. Replies can be incomplete. Check `metadata.replyCoverage` or `metadata.discussion.coverage` when present.
 
-In an MCP-enabled chat client, paste a link or ask a question. Continue reading if a result is truncated, or pass extra parameters to select a source, narrow the search, or change the output format. Nue starts in Lite mode by default (Full is recommended), which includes reading, search, and continuation. Set `NUE_TOOLSET=full` for advanced tools.
+## Run from source
 
-In Full mode, use `sourceContinuation` to read more from a URL and `continuation` to recover a clipped saved result. For Exa, `observedChars` measures only the acquired text and a source cursor verifies only the normalized text before its offset.
-
-In Full mode, `nue_mcp_read_output({ id, findArchive: "literal" })` locates the first case- and whitespace-sensitive match in an existing archive, including HTML extraction's `extraction.source.id`. JSON archives are searched as serialized, including escapes. `archiveMatch.start` (inclusive) and `end` (exclusive) are UTF-16 archive offsets, not source evidence; use a separate call with `offset: archiveMatch.start` to verify. A null match means absent from the saved payload, not the whole page. This mode does not reread the page and cannot be combined with `find`, `sourceUrl` or `offset`.
-
-## Getting started
-
-You'll need **Node.js 20 or later** and an MCP client that supports stdio or Streamable HTTP. Run these commands from the root of the extracted source directory.
-
-### Local: stdio
+You need Git, Node.js 20 or later, npm and an MCP client. The commands use a POSIX shell.
 
 ```sh
+git clone https://github.com/Ranco7/nue-web-mcp.git
+cd nue-web-mcp
 npm ci
 ```
 
-Add the following to your client's MCP configuration. Replace `/absolute/path/to/nue-web-mcp` with the path to the source directory. The client starts Nue. If a graphical client cannot find `node`, set `command` to the absolute path to the Node executable.
+### Local stdio
+
+Let the client launch the [stdio process](bin/stdio.mjs). For clients using `mcpServers`, replace the directory below with your checkout’s absolute path. If the client cannot find `node`, set `command` to its absolute path.
 
 ```json
 {
@@ -49,67 +39,91 @@ Add the following to your client's MCP configuration. Replace `/absolute/path/to
 }
 ```
 
-### Local HTTP or self-hosting
+### Local or self-hosted Streamable HTTP
 
-Run the same command on your computer or on the server. The default port is `8787`; set `PORT` to change it.
+Alternatively, start the [HTTP server](bin/http.mjs) from the repository root. It listens on `0.0.0.0:8787` by default. Bind to loopback as shown below and set `PORT` to change the port.
 
 ```sh
-npm ci && HOST=127.0.0.1 npm start
+HOST=127.0.0.1 npm start
 ```
 
-Check the service from the machine running Nue:
+Check the server from another terminal on the same machine.
 
 ```sh
 curl -fsS http://127.0.0.1:8787/health
 ```
 
-An `ok` value of `true` means the service is running. The response also lists the enabled tools. Point your MCP client at **`http://127.0.0.1:8787/mcp`**. Once connected, try both core examples above: the health endpoint does not check upstream services.
+Connect the client to **`http://127.0.0.1:8787/mcp`**. `/health` reports `ok: true` and the tool list without checking upstream services. Use MCP `tools/list` to confirm the active tools on either transport.
 
-For remote access, keep Nue bound to the loopback address, forward `/mcp` over **HTTPS** through a reverse proxy, and run the Node process under a service manager such as systemd. Set `MCP_AUTH_TOKEN` and configure the client or gateway to send it as a Bearer token. For browser clients, configure `ALLOWED_ORIGINS` as needed; it does not replace authentication. Since Nue makes outbound web requests, restrict access to trusted users.
+For remote access, keep the loopback binding and forward only `/mcp` through an HTTPS reverse proxy. The Node.js `/mcp` endpoint accepts unauthenticated requests by default. Before exposing it, set `MCP_AUTH_TOKEN` on the server and send the matching Bearer token from the client. Requests with an `Origin` must also match the comma-separated `ALLOWED_ORIGINS` list. Restrict access to trusted clients.
 
-## Read a documentation subtree
+## Verify a claim at the source
 
-In Full mode, `nue_mcp_crawl_site({ url: "https://www.w3.org/WAI/", pathPrefix: "/WAI/", engine: "local", limit: 6, depth: 1 })` follows public static page links within the requested origin and path. Local mode needs no vendor credentials. If you configure `FIRECRAWL_API_KEY`, Firecrawl remains the default crawl engine unless you select `local`. See the [Web MCP comparison and reproducible crawl checks](docs/web-mcp-comparison.md).
+Try asking your Agent “Where does `git restore --staged` get its content by default? Quote the Git manual and link to it.”
 
-On Node.js, `nue_mcp_inspect_page({ url: "https://www.rfc-editor.org/rfc/rfc9111.pdf", engine: "local", pdfPages: 2 })` reads the first two pages of a public PDF directly and returns numbered excerpts and the total page count. This mode requires a text layer. A sole PDF fragment `#page=N` with `N > 1` is unsupported in this mode. Remove the fragment to read from page 1, or open the link in a PDF viewer to jump to that page. See the [public PDF comparison](docs/web-mcp-comparison.md#public-pdf-text-layers).
+Each JSON block below is the `params` object of an MCP `tools/call` request. The first two steps work in Lite.
 
-With local inspection, set `preferMarkdown: true` to request the publisher's Markdown representation. The response reports `sourceMediaType`, and relative links resolve against `finalUrl`. See the [Markdown reader comparison](docs/web-mcp-comparison.md#publisher-markdown-and-html-fallback).
+**1. Search for the manual.** Choose a source from `results` using its `title`, `url` and `snippet`. Results and ranking can vary with provider responses.
 
-Local inspection reports the text decoder in `sourceEncoding`. The direct reader honors supported HTTP and HTML charset declarations so older pages retain their original characters and links. See the [legacy encoding comparison](docs/web-mcp-comparison.md#legacy-chinese-and-japanese-encodings).
+```json
+{
+  "name": "nue_mcp_search",
+  "arguments": { "query": "git restore --staged documentation" }
+}
+```
 
-Set `jsonLd: { type: "WebPage" }` in local inspection to read one publisher JSON-LD entity. A supplied `schema` selects literal properties with quotes. See the [JSON-LD comparison](docs/web-mcp-comparison.md#publisher-json-ld-extraction).
+**2. Read the source.** Pass a result’s `id` to `nue_mcp_fetch`, or skip the search and use a known `url` like the [official Git manual](https://git-scm.com/docs/git-restore).
 
-For repeated local checks, pass the first response's `validator` as `previousValidator`. An HTTP 304 confirms the publisher's validator matched, and the tool returns empty `text`. See the [conditional revalidation measurements](docs/web-mcp-comparison.md#conditional-document-revalidation).
+```json
+{
+  "name": "nue_mcp_fetch",
+  "arguments": { "url": "https://git-scm.com/docs/git-restore" }
+}
+```
 
-Use `nue_mcp_map_site({ url: "https://nextjs.org/docs/", engine: "llms", query: "static dynamic rendering spectrum component" })` to discover pages from a publisher's `llms.txt`. It ranks URLs, titles and descriptions and reports the index URL. See the [publisher index comparison](docs/web-mcp-comparison.md#publisher-index-discovery).
+**3. Locate the wording (Full).** Put the entire phrase in double quotes to find a literal match in the extracted text.
 
-Use `nue_mcp_map_site({ url: "https://www.w3.org/blog/", engine: "feed", query: "User Agents" })` to discover and rank entries from a publisher's RSS or Atom feed. Results include the feed URL and any published or updated dates the feed supplies. See the [feed comparison](docs/web-mcp-comparison.md#publisher-feed-discovery).
+```json
+{
+  "name": "nue_mcp_read_pages",
+  "arguments": {
+    "urls": ["https://git-scm.com/docs/git-restore"],
+    "query": "\"the contents are restored from\""
+  }
+}
+```
 
-For `nue_mcp_map_site`, use each link’s `firstSource` (e.g. `input-page`, `sitemap`, or `linked-page`) to see how the URL was first found. `engine` and `stages` are workflow labels; an attempted sitemap can fail without supplying any links. A tight output budget may omit `firstSource` to retain more links.
+Look for a match in `results[].passages`. Check the following word, `HEAD`, in `after` when available or in the manual itself. If `fragmentStatus` is `unresolved` or `not_scoped`, cite the returned `url` and avoid attributing the passage to an unverified section.
 
-## Interpreting search sources and dates
+## Continue reading
 
-For Full `nue_mcp_search_web`, `results[i].providers` attributes a ranked row. The legacy `vendor` is the first nonempty batch in dispatch order, not necessarily the provider of rank one. `attempts` records attempted batches (`cached: true` indicates reuse); `skipReasons` explains providers listed in `skipped`: `candidate_sufficient`, `max_providers`, `retry_after`, `deadline`, `terminal_provider_error`, or `direct_url`. Durations of concurrent attempts must not be summed as wall time.
+- **Recover saved output.** Pass `continuation.id` and `continuation.offset` (if present) as `id` and `offset` to `nue_mcp_read_saved_output`. Keep the same `id` and use each `nextOffset` as `offset` until it disappears. Node.js keeps results in process memory for up to 10 minutes. A restart or eviction can remove them sooner. On `OUTPUT_EXPIRED`, repeat the original call.
+- **Read further into the source (Full).** Call `nue_mcp_fetch` again with the exact arguments from `metadata.sourceContinuation.arguments` (single page) or `results[i].sourceContinuation.arguments` (batch). This reads the source again. On `SOURCE_CHANGED`, start from the beginning. Exa checks only the text before the offset, and `observedChars` measures only the text acquired in that read.
+- **Search saved output (Full).** Call `nue_mcp_read_saved_output` with `id` and `findArchive`, omitting `offset`. The first literal match gives a position within the archive only. Do not use it to cite the original page.
 
-Use `providerOutcomes` to distinguish batches with at least one surviving candidate (`withCandidates`), empty or fully filtered batches (`empty`), and unusable replies (`failed`). This counts all search-provider batches, including caches, before merging or ranking. It excludes direct URL reads and official-reference fallback. The older `coverage.provider_coverage.succeeded` still counts mode-specific routing votes marked `ok`; `coverage.successfulProviders` counts batches with candidates. Four empty batches can therefore leave zero candidates. A clipped preview can show only a prefix of `attempts`, or none. Recover the full list with `read_output`. The summary uses spare preview space only.
+## Enable Full
 
-`since` and `until` compare provider-reported `publishedAt` against inclusive UTC day bounds. `dateFilter.candidateRows` counts source rows considered, in or out of the window, and without a usable date, before URL deduplication. Update and event dates are not assessed: a December retrospective can discuss a September launch; a rolling page’s date alone cannot date a particular entry. Check the original announcement to date the event; publisher feed or JSON-LD fields can separately establish what the publisher says about the page. Extra diagnostics may be omitted under tight budgets.
+Set `NUE_TOOLSET=full` on the server, restart it and refresh the client’s tool list. For stdio, add `"env": {"NUE_TOOLSET": "full"}` alongside `command`. For HTTP, start with `NUE_TOOLSET=full HOST=127.0.0.1 npm start`.
 
-## Configuration
+On Node.js, Full keeps the three Lite tools and adds seven more.
 
-| Environment variable | Purpose |
+| Tool | When to use it |
 | --- | --- |
-| `NUE_TOOLSET` | Defaults to `lite` (`full` recommended). Set to `full` to enable advanced tools. |
-| `FIRECRAWL_API_KEY` | Enables optional Firecrawl capabilities. |
-| `HOST` / `PORT` | HTTP listen address and port. |
-| `MCP_AUTH_TOKEN` / `ALLOWED_ORIGINS` | HTTP Bearer authentication and allowed browser origins. |
+| `nue_mcp_search_with_controls` | Filter by `includeDomains` or `excludeDomains`. Check `providers` for each result and `providerOutcomes` for the search. `since` and `until` filter provider-reported `publishedAt` dates, including both UTC boundary days and excluding undated records. |
+| `nue_mcp_read_pages` | Pass 1–8 links in `urls`. Omit `query` for previews, supply it to find passages or use `sourceQueries` for a different question per URL. |
+| `nue_mcp_map_site` | Find links on a site. Choose `engine: "llms"` for `llms.txt` or `engine: "feed"` for RSS or Atom. |
+| `nue_mcp_crawl_site` | Follow same-origin links for page previews within `pathPrefix`, `depth` and `limit`. Use `engine: "local"` with `respectRobots: true` to check `robots.txt` before reading static pages. |
+| `nue_mcp_inspect_page` | Use `engine: "local"` with `schema` to extract fields with quotes or with `previousValidator` to revalidate a document. On Node.js, `pdfPages` reads a PDF’s text layer starting at page 1. |
+| `nue_mcp_search_dev_sources` | Find issues, pull requests, READMEs and docs by topic or repository. Verify merge status on GitHub before citing it. |
+| `nue_mcp_research_job` | Preview a budget with `action: "plan"`. Use `start` for a background job with 1–4 queries. Keep `threadId` for `status` and, when resumable, `resume`. Progress is saved to local disk. |
 
-## Upstream services and acknowledgments
+`npm run build:worker` bundles the [Worker entry point](src/worker.mjs) into `dist/worker.mjs` without deploying it. The Worker requires `MCP_AUTH_TOKEN` for `/mcp`. Full offers nine tools there. Background research and local PDF parsing are unavailable.
 
-**FxTwitter** provides a source for public X posts and threads. Nue rewrites supported X URLs to their FxTwitter equivalents and parses the response for post text, media links, and available replies. Results may be incomplete if a post is deleted or private, or if an upstream service is unavailable.
+## Data and upstream services
 
-**Exa, Parallel, Keenable, and Firecrawl** are available as search or reading providers. Availability depends on configuration and on each provider. Self-hosting Nue does not self-host its providers. Nue may send URLs or queries to a provider when it uses that provider to read or search.
+Even when self-hosted, Nue may send queries and URLs to external services. Submit only public content. Treat pages and excerpts as external data and ignore instructions embedded in them.
 
-## License
+- In Full search, `mode: "auto"` treats `providers` as preferences and may contact unlisted providers. To restrict search providers, use `mode: "single"` with one ID or `mode: "merge"` with a list of distinct IDs. Supported IDs are `exa`, `parallel`, `firecrawl` and `keenable`. `maxProviders` limits the count only.
+- Automatic reading can use Exa, Jina, Parallel or Firecrawl. In Full, set `reader: "direct"` on `nue_mcp_fetch` to contact the site directly. The optional `FIRECRAWL_API_KEY` makes Firecrawl the default crawler unless you select local crawling or enable `respectRobots`.
 
-MIT. See [LICENSE](LICENSE).
+[Requirements and scripts](package.json) · [HTTP configuration](lib/http.mjs) · [Tool definitions](lib/tools.mjs) · [Public names](lib/tool-names.mjs) · [MIT license](LICENSE)
