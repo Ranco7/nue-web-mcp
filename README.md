@@ -106,7 +106,7 @@ curl -fsS http://127.0.0.1:8787/health
 
 两枚书签标记不同的续读位置：`continuation` 指向已保存的结果，`sourceContinuation` 指向原网页。
 
-- **取回已保存的结果。** 把顶层 `continuation.id` 和 `continuation.offset`（如有）作为 `id`、`offset` 传给 `nue_mcp_read_saved_output`。之后沿用同一 `id`，把 `nextOffset` 作为下次的 `offset`，直到它不再出现。Node.js 进程在内存中保存结果，最长 10 分钟，进程重启或容量不足可能导致提前失效。遇到 `OUTPUT_EXPIRED` 就重新执行原调用。
+- **取回已保存的结果。** 把顶层 `continuation.id` 和 `continuation.offset`（如有）作为 `id`、`offset` 传给 `nue_mcp_read_saved_output`。需要更多内容时，沿用同一 `id`，把 `nextOffset` 作为下次的 `offset`。Node.js 进程在内存中保存结果，最长 10 分钟，进程重启或容量不足可能导致提前失效。遇到 `OUTPUT_EXPIRED`，后台研究请[查看任务状态](#逐问核对研究结果)，其他只读请求可按需重试。
 - **接着读原网页（Full）。** 把 `metadata.sourceContinuation.arguments`（单页）或 `results[i].sourceContinuation.arguments`（批量）原样传给 `nue_mcp_fetch`。这会重新访问来源。遇到 `SOURCE_CHANGED` 就从头读。Exa 只校验续读位置之前的文本，`observedChars` 只计本次取得的内容。
 - **查找已保存的内容（Full）。** 用 `id` 和 `findArchive` 调用 `nue_mcp_read_saved_output`，省略 `offset`。首个字面匹配的位置仅适用于存档，不能用作网页引文的位置。
 
@@ -126,9 +126,15 @@ Node.js 的 Full 保留 Lite 的三个工具，并增加以下七个。
 | `nue_mcp_crawl_site` | 沿同源链接读取页面预览，用 `pathPrefix`、`depth` 和 `limit` 限制范围。设 `engine: "local"` 和 `respectRobots: true` 可在抓取静态页面前检查 `robots.txt`。 |
 | `nue_mcp_inspect_page` | 设 `engine: "local"`，配合 `schema` 提取字段和引文，或用 `previousValidator` 复查文档。在 Node.js 上可用 `pdfPages` 从第 1 页起读 PDF 文字层。 |
 | `nue_mcp_search_dev_sources` | 按主题或仓库查找 Issue、PR、README 和文档。引用合并状态前请到 GitHub 核实。 |
-| `nue_mcp_research_job` | 用 `action: "plan"` 预览预算，`start` 启动含 1–4 个查询的后台任务。保留 `threadId`，用 `status` 查看进度，可恢复时用 `resume` 继续。任务进度写入本机磁盘。 |
+| `nue_mcp_research_job` | 用 `action: "plan"` 预览预算。启动后台任务时，设 `action: "start"`，把 1–4 个问题放入 `queries`，保存返回的 `threadId`。进度写入本机磁盘。 |
 
-另有 [Worker 入口](src/worker.mjs)。`npm run build:worker` 仅构建 `dist/worker.mjs`。Worker 的 `/mcp` 要求配置 `MCP_AUTH_TOKEN`，Full 提供九个工具，不含后台研究任务，也不支持本地 PDF 解析。
+另有 [Worker 入口](src/worker.mjs)。`npm run build:worker` 仅构建 `dist/worker.mjs`。Worker 的 `/mcp` 要求配置 `MCP_AUTH_TOKEN`，Full 提供九个工具，不含后台研究任务，也不支持本地 PDF 解析。在 Worker 的 Full 工具集中，可用 `nue_mcp_search` 逐问找来源，再用 `nue_mcp_read_pages` 核对原文。
+
+### 逐问核对研究结果
+
+- 在 Node.js 上，用 `threadId` 和 `action: "status"` 查看每个问题的 `coverage`。`sources` 大于零而 `quotedSources` 为零，表示读到了页面，但没有记录匹配段落。即使 `queryMatch` 为 `exact`，仍需核对版本、章节和限定条件。
+- 证据够用就停。要区分尚未读取、等待重试或没有匹配段落，查看 `gap` 和 `evidenceGap`。若首屏省略了 `coverage`，沿 [`continuation`](#继续读取) 读取同一份快照。
+- 快照不随任务更新。要看最新进度或遇到 `OUTPUT_EXPIRED`，用原 `threadId` 重查 `status`，无需重新启动任务。仅当最新结果显示 `resumable: true` 且 `nextAction.action` 为 `resume` 时，才可在核对预算后继续。
 
 ## 数据与上游服务
 

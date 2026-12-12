@@ -106,7 +106,7 @@ If `fragmentStatus` is `unresolved` or `not_scoped`, cite the returned `url` and
 
 `continuation` bookmarks your place in a saved result. `sourceContinuation` does the same for the original page.
 
-- **Recover saved output.** Pass `continuation.id` and `continuation.offset` (if present) as `id` and `offset` to `nue_mcp_read_saved_output`. Keep the same `id` and use each `nextOffset` as `offset` until it disappears. Node.js keeps results in process memory for up to 10 minutes. A restart or eviction can remove them sooner. On `OUTPUT_EXPIRED`, repeat the original call.
+- **Recover saved output.** Pass `continuation.id` and `continuation.offset` (if present) as `id` and `offset` to `nue_mcp_read_saved_output`. If you need more, keep the same `id` and pass `nextOffset` as `offset`. Node.js keeps results in process memory for up to 10 minutes. A restart or eviction can remove them sooner. On `OUTPUT_EXPIRED`, [check the job status](#check-each-research-question) for background research. For other read-only requests, repeat the call if needed.
 - **Read further into the source (Full).** Call `nue_mcp_fetch` again with the exact arguments from `metadata.sourceContinuation.arguments` (single page) or `results[i].sourceContinuation.arguments` (batch). This reads the source again. On `SOURCE_CHANGED`, start from the beginning. Exa checks only the text before the offset, and `observedChars` measures only the text acquired in that read.
 - **Search saved output (Full).** Call `nue_mcp_read_saved_output` with `id` and `findArchive`, omitting `offset`. The first literal match gives a position within the archive only. Do not use it to cite the original page.
 
@@ -126,9 +126,15 @@ On Node.js, Full keeps the three Lite tools and adds seven more.
 | `nue_mcp_crawl_site` | Follow same-origin links for page previews within `pathPrefix`, `depth` and `limit`. Use `engine: "local"` with `respectRobots: true` to check `robots.txt` before reading static pages. |
 | `nue_mcp_inspect_page` | Use `engine: "local"` with `schema` to extract fields with quotes or with `previousValidator` to revalidate a document. On Node.js, `pdfPages` reads a PDF’s text layer starting at page 1. |
 | `nue_mcp_search_dev_sources` | Find issues, pull requests, READMEs and docs by topic or repository. Verify merge status on GitHub before citing it. |
-| `nue_mcp_research_job` | Preview a budget with `action: "plan"`. Use `start` for a background job with 1–4 queries. Keep `threadId` for `status` and, when resumable, `resume`. Progress is saved to local disk. |
+| `nue_mcp_research_job` | Preview the budget with `action: "plan"`. To start a background job, set `action: "start"` and pass 1–4 questions in `queries`. Keep the returned `threadId`. Progress is saved to local disk. |
 
-`npm run build:worker` bundles the [Worker entry point](src/worker.mjs) into `dist/worker.mjs` without deploying it. The Worker requires `MCP_AUTH_TOKEN` for `/mcp`. Full offers nine tools there. Background research and local PDF parsing are unavailable.
+`npm run build:worker` bundles the [Worker entry point](src/worker.mjs) into `dist/worker.mjs` without deploying it. The Worker requires `MCP_AUTH_TOKEN` for `/mcp`. Full offers nine tools there. Background research and local PDF parsing are unavailable. On the Worker with Full enabled, use `nue_mcp_search` for each question and `nue_mcp_read_pages` to check the sources.
+
+### Check each research question
+
+- On Node.js, use `threadId` and `action: "status"` to check `coverage` for each question. A positive `sources` count with zero `quotedSources` means the job read pages but recorded no matching passages. Even when `queryMatch` is `exact`, check the version, section and any qualifying conditions.
+- Stop when you have enough evidence. Otherwise, check `gap` and `evidenceGap` for unread pages, pending retries or missing passages. If the preview omits `coverage`, follow [`continuation`](#continue-reading) to read the same snapshot.
+- Snapshots do not update. For current progress or after `OUTPUT_EXPIRED`, call `status` with the original `threadId` instead of starting over. Check the proposed budget and resume only if the latest status reports `resumable: true` and `nextAction.action` is `resume`.
 
 ## Data and upstream services
 
