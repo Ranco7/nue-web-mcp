@@ -2,8 +2,6 @@
 
 [简体中文](README.md) · English
 
-> “Where does it say that?”　ฅ(๑• . •๑)ฅ “Right here, under my paw.”
-
 Nue is an MCP server that lets an Agent search the public web, read pages and posts, and check a claim against the original text.
 
 **We recommend [Full](#enable-full).** Filter by domain, read up to eight pages at once and find exact phrases in the extracted text. The [setup examples](#run-from-source) set `NUE_TOOLSET=full`. No provider API key is needed to get started.
@@ -98,15 +96,15 @@ Each JSON block below is the `params` object of an MCP `tools/call` request. The
 }
 ```
 
-> “By default, if `--staged` is given, the contents are restored from **`HEAD`**…”　⊂(๑• . •๑)ฅ
+> “By default, if `--staged` is given, the contents are restored from **`HEAD`**…”
 
-The answer is just outside the match. In `results[].passages`, `text` ends at `from` and the first word in `after` is `HEAD`. If `after` is missing, check the [manual](https://git-scm.com/docs/git-restore).
+In `results[].passages`, `text` ends at `from`. The first word in `after`, `HEAD`, identifies the default source. If `after` is missing, check the [manual](https://git-scm.com/docs/git-restore).
 
 If `fragmentStatus` is `unresolved` or `not_scoped`, cite the returned `url` and avoid attributing the passage to an unverified section.
 
 ## Continue reading
 
-**Nue keeps two bookmarks.** `continuation` marks your place in a saved result. `sourceContinuation` marks your place on the original page.
+`continuation` bookmarks your place in a saved result. `sourceContinuation` does the same for the original page.
 
 - **Recover saved output.** Pass `continuation.id` and `continuation.offset` (if present) as `id` and `offset` to `nue_mcp_read_saved_output`. Keep the same `id` and use each `nextOffset` as `offset` until it disappears. Node.js keeps results in process memory for up to 10 minutes. A restart or eviction can remove them sooner. On `OUTPUT_EXPIRED`, repeat the original call.
 - **Read further into the source (Full).** Call `nue_mcp_fetch` again with the exact arguments from `metadata.sourceContinuation.arguments` (single page) or `results[i].sourceContinuation.arguments` (batch). This reads the source again. On `SOURCE_CHANGED`, start from the beginning. Exa checks only the text before the offset, and `observedChars` measures only the text acquired in that read.
@@ -116,7 +114,7 @@ If `fragmentStatus` is `unresolved` or `not_scoped`, cite the returned `url` and
 
 The setup examples above already enable Full. For an existing installation, set `NUE_TOOLSET=full` on the server, restart it and refresh the client’s tool list. If you see `nue_mcp_read_pages`, Full is on. To use Lite, unset the variable, restart and refresh.
 
-Just a quick lookup? In Full, pass `preset: "fast"` to `nue_mcp_search` for a smaller search budget without changing your toolset.
+In Full, pass `preset: "fast"` to `nue_mcp_search` to use a smaller budget for a single search without changing the toolset.
 
 On Node.js, Full keeps the three Lite tools and adds seven more.
 
