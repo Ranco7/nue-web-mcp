@@ -72,3 +72,94 @@ test('feed mapping returns a diagnostic for an invalid feed', async t => {
   assert.deepEqual(reply.structuredContent.links, []);
   assert.match(reply.structuredContent.warnings[0], /Invalid XML feed/u);
 });
+
+const receiptFeed = `<?xml version="1.0"?><rss version="2.0"><channel>
+  <item><title>Maintenance update</title><link>/updates/december</link>
+    <pubDate>Tue, 08 Dec 2026 13:20:00 GMT</pubDate>
+  </item></channel></rss>`;
+const receiptUrl = origin + '/feeds/posts/default';
+
+test('feed mapping treats complete mislabelled RSS like the same correctly typed feed', async t => {
+  let type = 'application/rss+xml';
+  const page = '<html><head><link rel="alternate" type="application/rss+xml" href="/feeds/posts/default"></head></html>';
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    if (url === origin + '/') return response(page, 'text/html');
+    assert.equal(url, receiptUrl);
+    return response(receiptFeed, type);
+  });
+  for (const url of [receiptUrl, origin + '/']) {
+    const first = fetch.mock.callCount();
+    type = 'application/rss+xml';
+    const correctlyTyped = await mapFeed({ url });
+    const next = fetch.mock.callCount();
+    type = 'application/octet-stream; charset=utf-8';
+    const mislabelled = await mapFeed({ url });
+    const requested = ({ arguments: [target] }) => target;
+    assert.deepEqual(fetch.mock.calls.slice(first, next).map(requested),
+      url === receiptUrl ? [receiptUrl] : [url, receiptUrl]);
+    assert.deepEqual(fetch.mock.calls.slice(next).map(requested),
+      fetch.mock.calls.slice(first, next).map(requested));
+    assert.equal(mislabelled.isError, undefined, mislabelled.content[0].text);
+    assert.deepEqual(mislabelled.structuredContent, correctlyTyped.structuredContent);
+    assert.equal(mislabelled.structuredContent.manifestUrl, receiptUrl);
+    assert.deepEqual(mislabelled.structuredContent.links, [{
+      title: 'Maintenance update', url: origin + '/updates/december',
+      published: 'Tue, 08 Dec 2026 13:20:00 GMT', firstSource: 'publication-feed',
+    }]);
+  }
+});
+
+test('feed mapping and ordinary Direct retain the existing binary rejection outside the exception', async t => {
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGvQAAAAASUVORK5CYII=', 'base64');
+  const fetch = t.mock.method(globalThis, 'fetch', async url =>
+    response(url === receiptUrl ? receiptFeed : image, 'application/octet-stream'));
+
+  const map = await mapFeed({ url: origin + '/logo' });
+  assert.deepEqual(map.structuredContent.links, []);
+  assert.match(map.structuredContent.warnings[0], /not readable text/u);
+  const direct = getTools('full').find(item => item.name === 'nue_mcp_fetch');
+  const read = await callTool(direct, { url: receiptUrl, reader: 'direct', format: 'raw' });
+  assert.equal(read.isError, true);
+  assert.match(read.content[0].text, /not readable text/u);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('feed mapping does not accept an octet-stream response marked partial', async t => {
+  let status = 206;
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(receiptFeed, {
+    status,
+    headers: {
+      'content-type': 'application/octet-stream',
+      'content-range': `bytes 0-${receiptFeed.length - 1}/${receiptFeed.length + 200}`,
+    },
+  }));
+  for (const responseStatus of [206, 200]) {
+    status = responseStatus;
+    const reply = await mapFeed({ url: receiptUrl });
+    assert.deepEqual(reply.structuredContent.links, []);
+    assert.equal(reply.structuredContent.manifestUrl, undefined);
+    assert.match(reply.structuredContent.warnings[0], /not readable text/u);
+  }
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('the mislabelled feed exception never guesses a legacy character encoding', async t => {
+  const declaration = receiptFeed.replace('version="1.0"', 'version="1.0" encoding="ISO-8859-1"');
+  const accented = Buffer.from(declaration.replace('Maintenance update', 'Café maintenance'), 'latin1');
+  let body, type;
+  const fetch = t.mock.method(globalThis, 'fetch', async () => response(body, type));
+  for ([body, type] of [
+    [accented, 'application/octet-stream'],
+    [declaration, 'application/octet-stream'],
+    [receiptFeed, 'application/octet-stream; charset=ISO-8859-1'],
+  ]) {
+    const mapped = await mapFeed({ url: receiptUrl });
+    assert.deepEqual(mapped.structuredContent.links, []);
+    assert.match(mapped.structuredContent.warnings[0], /not readable text/u);
+  }
+  body = accented;
+  type = 'application/rss+xml; charset=ISO-8859-1';
+  const labelled = await mapFeed({ url: receiptUrl });
+  assert.equal(labelled.structuredContent.links[0].title, 'Café maintenance');
+  assert.equal(fetch.mock.callCount(), 4);
+});
