@@ -71,6 +71,31 @@ test('only spare bytes can restore the complete single snippet and its returned 
   assert.deepEqual(await f.saved(tight), await f.saved(exact));
 });
 
+test('selecting one result does not make a filtered pool a singleton', async t => {
+  const snippet = 'a'.repeat(799) + '🌙\r\nNo orchid is permitted.';
+  const results = [{ url, title: 'Notice', snippet }];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    assert.equal(String(input), 'https://api.keenable.ai/v1/search/public');
+    assert.ok(JSON.parse(init.body).max_results >= results.length);
+    return Response.json({ results });
+  });
+  const args = { query: 'orchid', providers: ['keenable'], mode: 'single', limit: 1, includeDomains: ['example.org'] };
+  for (const count of [1, 2]) {
+    if (count === 2) results.push({ url: 'https://example.org/b', title: 'Schedule', snippet: 'Tuesday' });
+    const reply = await callTool(search, args);
+    assert.equal(reply.isError, undefined, reply.content[0].text);
+    const view = reply.structuredContent;
+    assert.equal(view.coverage.candidatePool.entities, count);
+    assert.equal(view.coverage.selected.entities, 1);
+    assert.equal(view.coverage.answerAssessment, 'not_assessed');
+    assert.equal(view.results[0].url, url);
+    assert.equal(view.results[0].snippet, count === 1 ? snippet : snippet.slice(0, 799));
+    assert.equal(view.truncation.excerptPreview, count === 2);
+    const saved = await callTool(read, { id: view.continuation.id });
+    assert.equal(JSON.parse(saved.structuredContent.text).results[0].snippet, snippet);
+  }
+});
+
 test('the per-result ceiling, retained truncation, selected code and merge previews survive', async t => {
   const f = fixture(t);
   const text = 'x'.repeat(2800);
@@ -110,12 +135,14 @@ test('whitespace alone never expands a preview; keep the complete saved text oth
   }
 });
 
-test('reader visibility checks only the extra suffix, never the returned or archived text', async t => {
+test('ignore formatting-only tails without stripping content from complete excerpts', async t => {
   const f = fixture(t);
   const shown = 'The exception is not permitted. '.repeat(25);
   const empty = '\r\n\u3000\u200b\u202e\u2066\u2069\u202f\t';
   for (const [suffix, restore] of [
     ['\u200b'.repeat(2000), false],
+    ['\u200d'.repeat(2000), false],
+    ['\u200c\u2060\ufe0f\u00ad\u034f\u3000', false],
     [empty.repeat(200), false],
     [empty + '👩‍💻' + empty, true],
     ['\u200b'.repeat(1999) + '字', true],
