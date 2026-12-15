@@ -166,6 +166,27 @@ test('stateless /mcp rejects non-POST with 405 matching Worker parity and no tim
   assert.deepEqual(await badOrigin.json(), { error: 'origin not allowed' });
 });
 
+test('Node rejects unsupported MCP versions before the stateless method check', async t => {
+  const service = await startHttpServer({ host: '127.0.0.1', port: 0, authToken: token });
+  t.after(() => new Promise((resolve, reject) => service.server.close(error => error ? reject(error) : resolve())));
+
+  for (const method of ['GET', 'DELETE']) {
+    const headers = {
+      authorization: 'Bearer ' + token,
+      accept: rpcAccept,
+      'mcp-protocol-version': '2099-01-01',
+    };
+    const invalid = await fetch(service.url, { method, headers });
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error.code, -32000);
+    headers['mcp-protocol-version'] = '2025-11-25';
+    const supported = await fetch(service.url, { method, headers });
+    assert.equal(supported.status, 405);
+    assert.equal(supported.headers.get('allow'), 'POST');
+    await supported.text();
+  }
+});
+
 test('POST /mcp flushes SSE headers immediately before a slow tool completes', async t => {
   const targetUrl = 'https://slow-flush.example.test/page';
   let releaseUpstream;
@@ -437,6 +458,19 @@ test('response writer handles backpressure, disconnect during drain, and destroy
   closedDuringDrainRes.emit('close');
   await closedDone;
   assert.equal(closedDuringDrainRes.endCalls, 0, 'must not call end() on a destroyed response');
+  assert.equal(timers.active.size, 0);
+
+  // A write error is terminal even before the socket reports itself destroyed.
+  const failedRes = makeSyntheticResponse({ backpressure: true });
+  const blocked = new Promise(resolve => failedRes.once('backpressure', resolve));
+  const body = JSON.stringify([1, 2].map(id => ({ jsonrpc: '2.0', id, method: 'ping' })));
+  const failedDone = handler(makeSyntheticRequest({ headers, body }), failedRes);
+  await blocked;
+  failedRes.emit('error', new Error('write failed'));
+  await failedDone;
+  assert.equal(failedRes.chunks.length, 1, 'must not write another frame after error');
+  assert.equal(failedRes.listenerCount('error'), 0);
+  assert.equal(failedRes.listenerCount('drain'), 0);
   assert.equal(timers.active.size, 0);
 
   // Case C: response is already destroyed before writeWebResponse starts.
