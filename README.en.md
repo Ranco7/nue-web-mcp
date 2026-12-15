@@ -14,7 +14,7 @@ The server defaults to **Lite** when `NUE_TOOLSET` is unset. Both toolsets inclu
 | Read a page or public post | `nue_mcp_fetch` | Pass a `url` or a result’s `id`. The response includes `text` and identifies the reader in `metadata.extractor`. |
 | Recover a clipped result | `nue_mcp_read_saved_output` | Use the `id` and optional `offset` in `continuation` to read saved content without revisiting the site. |
 
-For supported public X links, Nue tries FxTwitter first. Set `replies: true` to request replies on X, Reddit or V2EX. Replies can be incomplete. Check `metadata.replyCoverage` or `metadata.discussion.coverage` when present.
+For supported public X links, Nue tries FxTwitter first. Set `replies: true` to request replies on X, Reddit or V2EX. For just the V2EX reply identified by `#r_<ID>`, keep the original URL and omit `replies`. Replies can be incomplete. Check `metadata.replyCoverage` or `metadata.discussion.coverage` when present.
 
 ## Run from source
 

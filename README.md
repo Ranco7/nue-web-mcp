@@ -14,7 +14,7 @@ Nue 是一个 MCP 服务器，供 Agent 搜索公开网页、读取链接并核�
 | 读网页或公开帖子 | `nue_mcp_fetch` | 传入 `url` 或搜索结果的 `id`，从 `text` 读正文，从 `metadata.extractor` 看读取方式。 |
 | 取回被截短的结果 | `nue_mcp_read_saved_output` | 用 `continuation` 中的 `id` 和 `offset`（如有）续读，无需再次访问网页。 |
 
-支持的公开 X 链接会优先通过 FxTwitter 读取。要查看 X、Reddit 或 V2EX 上的回复，传入 `replies: true`。回复可能不全，可查看 `metadata.replyCoverage` 或 `metadata.discussion.coverage`。
+支持的公开 X 链接会优先通过 FxTwitter 读取。要查看 X、Reddit 或 V2EX 上的回复，传入 `replies: true`。只看 V2EX 链接中 `#r_<ID>` 指定的那条回复时，保留原链接，省略 `replies`。回复可能不全，可查看 `metadata.replyCoverage` 或 `metadata.discussion.coverage`。
 
 ## 从源码启动
 
