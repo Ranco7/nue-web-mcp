@@ -275,3 +275,60 @@ test('Research SDK retains exact verified offsets at normal budget and does not 
     assert.deepEqual(requests, [endpoint, target]);
   });
 });
+
+// The source evidence showed each legacy name followed by one explicitly
+// closed list/member. Keep only the method boundaries and distinguishing text.
+const methodEntry = (id, name, signature, detail) => `<a name="${id}">
+<!--   -->
+</a>
+<ul class="blockList"><li class="blockList"><h4>${name}</h4><pre>${signature}</pre>
+<div class="block">Method description.</div><dl><dt><span class="returnLabel">Returns:</span></dt><dd>${detail}</dd></dl>
+</li></ul>`;
+const nanoReturn = 'the nanoseconds within the second part of the length of the duration';
+const secondsReturn = 'the whole seconds part of the length';
+const nextReturn = 'this operation changes the whole second count';
+const nanoUrl = doc + '#getNano--';
+const nextMethodUrl = doc + '#withSeconds-long-';
+const methodList = methodEntry('getSeconds--', 'getSeconds', 'public&nbsp;long&nbsp;getSeconds()', secondsReturn) +
+  methodEntry('getNano--', 'getNano', 'public&nbsp;int&nbsp;getNano()', nanoReturn) +
+  methodEntry('withSeconds-long-', 'withSeconds',
+    'public&nbsp;<a href="./Duration.html" title="class">Duration</a>&nbsp;withSeconds(long&nbsp;seconds)', nextReturn);
+
+test('a proven method-list preserves its own Returns without consuming either neighbor', async t => {
+  const html = page(methodList);
+  const requests = publish(t, html);
+  const canonical = source(html, nanoUrl);
+  const bound = { kind: 'fragment', start: canonical.indexOf('[](' + nanoUrl + ')'),
+    end: canonical.indexOf('[](' + nextMethodUrl + ')') };
+  assert.ok(bound.start >= 0 && bound.end > bound.start);
+  const located = await query(nanoReturn, { url: nanoUrl, cap: 3000 });
+  assert.deepEqual(located.passageScope, bound);
+  assert.equal(located.url, nanoUrl);
+  assert.deepEqual(located.passages.map(p => p.text), [nanoReturn]);
+  for (const outside of [secondsReturn, nextReturn]) {
+    const row = await query(outside, { url: nanoUrl, cap: 3000 });
+    assert.deepEqual(row.passageScope, bound);
+    assert.deepEqual(row.passages, []);
+  }
+  assert.deepEqual(requests, [nanoUrl, nanoUrl, nanoUrl]);
+});
+
+test('a second owner of a method-list name retains the old narrow range', async t => {
+  const html = page(methodList + '<a name="getNano--"></a><p>Another editorial reference.</p>');
+  const requests = publish(t, html);
+  const baseline = evidenceRegion(source(html, nanoUrl), nanoUrl);
+  const row = await query(nanoReturn, { url: nanoUrl, cap: 3000 });
+  assert.deepEqual(row.passageScope, scope(baseline));
+  assert.deepEqual(row.passages, []);
+  assert.deepEqual(requests, [nanoUrl]);
+});
+
+test('a stale zero-argument method-list anchor does not claim a same-name overload', async t => {
+  const html = page(methodList.replace('getNano()</pre>', 'getNano(int&nbsp;precision)</pre>'));
+  const requests = publish(t, html);
+  const baseline = evidenceRegion(source(html, nanoUrl), nanoUrl);
+  const row = await query(nanoReturn, { url: nanoUrl, cap: 3000 });
+  assert.deepEqual(row.passageScope, scope(baseline));
+  assert.deepEqual(row.passages, []);
+  assert.deepEqual(requests, [nanoUrl]);
+});
