@@ -33,7 +33,7 @@ test('stdio, Streamable HTTP and Worker expose the expected Full tools', async t
       fetch: (input, init) => worker.fetch(new Request(input, init), workerEnv),
     }),
   ];
-  const names = [];
+  const names = [], inspectTitles = [];
   for (const transport of transports) {
     const connected = client();
     await connected.connect(transport);
@@ -41,6 +41,7 @@ test('stdio, Streamable HTTP and Worker expose the expected Full tools', async t
       const { tools } = await connected.listTools();
       names.push(tools.map(tool => tool.name).sort());
       const inspect = tools.find(tool => tool.name === 'nue_mcp_inspect_page');
+      inspectTitles.push(inspect.title);
       assert.deepEqual(inspect.inputSchema.properties.engine.enum, ['local', 'firecrawl']);
       const reply = await connected.callTool({
         name: inspect.name, arguments: { url: 'not a URL', engine: 'local' },
@@ -53,6 +54,9 @@ test('stdio, Streamable HTTP and Worker expose the expected Full tools', async t
   }
   assert.deepEqual(names[1], names[0]);
   assert.deepEqual(names[2], names[0].filter(name => name !== 'nue_mcp_research_job'));
+  assert.match(inspectTitles[0], /\bPDFs?\b/iu);
+  assert.match(inspectTitles[1], /\bPDFs?\b/iu);
+  assert.doesNotMatch(inspectTitles[2], /\bPDFs?\b/iu);
 });
 
 test('Worker checks MCP protocol versions before rejecting stateless GET and DELETE', async () => {

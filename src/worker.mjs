@@ -5,7 +5,10 @@ import { getTools, getInstructions, SERVER_INFO, callTool } from '../lib/tools.m
 import { timingSafeEqual, readBoundedBytes } from '../lib/util.mjs';
 const PROTOCOLS = ['2025-03-26', '2025-06-18', '2025-11-25'];
 const toolMetadata = ({ name, title, description, input, output, annotations }) => ({
-  name: publicToolName(name), title, description, annotations,
+  name: publicToolName(name),
+  // Worker PDF parsing is hosted-only; the shared description explains it.
+  title: name === 'nue_mcp_inspect_page' ? 'Extract fields or check a document for changes' : title,
+  description, annotations,
   inputSchema: z.toJSONSchema(input, { io: 'input', target: 'draft-7' }),
   outputSchema: z.toJSONSchema(output, { target: 'draft-7' }),
 });
