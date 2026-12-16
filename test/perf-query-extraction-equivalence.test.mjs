@@ -13,6 +13,7 @@ import { mapSite } from '../lib/discovery.mjs';
 import { createSearchCache } from '../lib/search-cache.mjs';
 import { callTool, getTools } from '../lib/tools.mjs';
 import { readPages } from '../lib/research.mjs';
+import { cleanDisplayUrl, groupResults } from '../lib/result-identity.mjs';
 import { rawAnchor, redundant, makeRedundantMatcher, complementaryEvidence } from '../lib/structured-excerpts.mjs';
 import { proseExcerpt } from '../lib/search-excerpts.mjs';
 
@@ -56,7 +57,7 @@ test('passages: astral boundaries, Kelvin U+212A, dotted İ U+0130, and dense/sp
 });
 
 test('html extraction: whitespace normalization, quoted angle brackets, <link> vs <li>, visibleText, and batch section witnessing', () => {
-  // Quoted '<' inside attributes must fall back safely from singlePassTagStrip.
+  // Quoted '<' inside attributes stays out of the rendered prose.
   const quotedHtml = '<html><body><main><div title="a<b">Hello &amp; world</div><link rel="next" href="/x"><ul><li>Item 1</li><li>Item 2</li></ul></main></body></html>';
   const rendered = htmlToText(quotedHtml, 'https://example.org/page');
   assert.ok(rendered.text.includes('Hello & world'));
@@ -99,6 +100,56 @@ test('html extraction: whitespace normalization, quoted angle brackets, <link> v
     assert.equal(ok, true, `alias old_${idx} should certify via batch witness index`);
   }
   assert.ok(shared.witnessIndex, 'batch witness index should be populated and reused');
+});
+
+test('passages retain overlaps at a chunk boundary and tie-order from the same source', () => {
+  const sparse = 'banana lead'.padEnd(1277, '.') + 'bananas'.padEnd(5100, '.');
+  const overlapping = findPassages(sparse, 'ana');
+  assert.deepEqual(overlapping.map(({ start, end }) => [start, end]), [[0, 900], [1280, 2180]]);
+
+  const tied = [...Array(5).fill('alpha beta gamma'), 'gamma alpha beta', 'gamma']
+    .map(line => line.padEnd(2480, '.')).join('');
+  const quotes = findEvidencePassages(tied, 'alpha, beta, gamma');
+  assert.deepEqual(quotes.map(({ start, end }) => [start, end]),
+    [[0, 900], [1920, 2820], [4480, 5380], [7020, 7510], [9540, 10030]]);
+  for (const { start, end, text } of quotes) assert.equal(text, tied.slice(start, end));
+});
+
+test('extraction preserves the visible text and serializes ordinary link queries', () => {
+  const source = 'https://example.org/catalog';
+  const html = '<p data-tooltip="Line 1<br>Line 2">Body</p>' +
+    "<p><a href=\"/search?q=O'Reilly\">Relative</a> " +
+    "<a href=\"https://example.org/search?q=O'Reilly\">Absolute</a></p>";
+  assert.equal(htmlToText(html, source).text,
+    'Body\n[Relative](https://example.org/search?q=O%27Reilly) [Absolute](https://example.org/search?q=O%27Reilly)');
+});
+
+test('search identity deduplicates an empty query and cleans an initial query separator', () => {
+  const url = 'https://example.org/setup';
+  const groups = groupResults([
+    { key: 'exa', results: [{ url: url + '?', title: 'Configuration guide' }] },
+    { key: 'keenable', results: [{ url, title: 'Installation steps' }] },
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].length, 2);
+  assert.equal(cleanDisplayUrl(url + '??utm_source=feed'), url);
+});
+
+test('Inspect does not request hosted field extraction when the reader returned no text', async t => {
+  const url = 'https://example.org/release';
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async input => {
+    requests.push(String(input));
+    return String(input).endsWith('/scrape')
+      ? Response.json({ data: { markdown: '', metadata: { url } } })
+      : Response.json({ data: { json: { fields: {}, evidence: [] } } });
+  });
+  const inspect = getTools('full').find(tool => tool.name === 'nue_mcp_inspect_page');
+  const reply = await callTool(inspect, { url, engine: 'firecrawl', prompt: 'Read the release version' },
+    { apiKey: 'fixture-key' });
+  assert.equal(reply.isError, undefined, reply.content[0].text);
+  assert.equal(reply.structuredContent.extraction.totalSections, 0);
+  assert.deepEqual(requests, ['https://api.firecrawl.dev/v2/scrape']);
 });
 
 test('direct JSON projection: escaped keys, duplicate keys, depth 64 vs 65, schema ordering, and strict syntax', () => {
@@ -171,6 +222,8 @@ test('output measure, incremental budgeting, and archive find: UTF-8 parity & le
   assert.equal(serializedFits('héllo', { maxUtf8Bytes: 6, maxOutputChars: 5 }), true);
 
   // previewPassage via budgetOutput with leading newline, overlapping terms, and U+0130.
+  const p1 = '\n\n' + '\u0130stanbul '.repeat(12) + 'aaa cache control policy applies cleanly here. ' + 'Filler words. '.repeat(4);
+  const p2 = '\n' + 'Background note. '.repeat(5) + 'aa aaa cache control rule.' + ' Trailing note. '.repeat(7);
   const payload = {
     results: [
       {
@@ -179,7 +232,7 @@ test('output measure, incremental budgeting, and archive find: UTF-8 parity & le
         title: 'Doc 1',
         reader: 'direct',
         passages: [
-          { start: 0, end: 210, text: '\n\n' + '\u0130stanbul '.repeat(12) + 'aaa cache control policy applies cleanly here. ' + 'Filler words. '.repeat(4) },
+          { start: 0, end: p1.length, text: p1 },
         ],
         discussion: { coverage: 'not_requested' },
         attempts: [{ extractor: 'direct', ok: true }],
@@ -190,16 +243,19 @@ test('output measure, incremental budgeting, and archive find: UTF-8 parity & le
         title: 'Doc 2',
         reader: 'direct',
         passages: [
-          { start: 0, end: 220, text: '\n' + 'Background note. '.repeat(5) + 'aa aaa cache control rule.' + ' Trailing note. '.repeat(7) },
+          { start: 0, end: p2.length, text: p2 },
         ],
         discussion: { coverage: 'not_requested' },
         attempts: [{ extractor: 'direct', ok: true }],
       },
     ],
   };
-  const budgeted = await budgetOutput(payload, { query: 'aa cache control', maxUtf8Bytes: 900, maxOutputChars: 900 }, undefined, 'read_pages');
+  const budgeted = await budgetOutput(payload, { query: 'aa cache control', maxUtf8Bytes: 700, maxOutputChars: 700 }, undefined, 'read_pages');
   const wire = JSON.stringify(budgeted);
-  assert.ok(Buffer.byteLength(wire, 'utf8') <= 900);
+  assert.ok(Buffer.byteLength(wire, 'utf8') <= 700);
+  const preview = budgeted.results[0].passages[0];
+  assert.match(preview.text, /cache control/u);
+  assert.ok(preview.end - preview.start < p1.length);
   for (const row of budgeted.results) {
     for (const p of row.passages ?? []) {
       const src = payload.results.find(r => r.url === row.url).passages[0];
@@ -307,8 +363,8 @@ test('excerpts: ASCII punctuation fast-path, rawAnchor zero-alloc walk, and pros
   assert.ok(excerpt.includes('15'));
 });
 
-test('resolved search cache honors TTL, symbols, and multi-origin readPages caps per-host concurrency at 3', async t => {
-  // 1. Resolved reference search cache with multi-domain sufficient results.
+test('search provider cache honors TTL and archives; multi-origin readPages caps per-host concurrency at 3', async t => {
+  // 1. Reference search backed by the per-provider cache.
   let now = 0;
   let fetchCalls = 0;
   const cache = createSearchCache(() => now);
@@ -330,7 +386,7 @@ test('resolved search cache honors TTL, symbols, and multi-origin readPages caps
   const afterCold = fetchCalls;
   assert.ok(afterCold > 0);
   const warm = await callTool(searchDef, { query: 'Cache-Control documentation reference', limit: 4 }, { searchCache: cache });
-  assert.equal(fetchCalls, afterCold, 'resolved cache should serve warm reference search with zero fetches');
+  assert.equal(fetchCalls, afterCold, 'warm reference search should issue zero provider requests');
   assert.deepEqual(warm.structuredContent.results, cold.structuredContent.results);
   assert.notEqual(warm.structuredContent.continuation.id, cold.structuredContent.continuation.id);
   const savedCold = (await callTool(readOutDef, { id: cold.structuredContent.continuation.id, maxOutputChars: 60000 })).structuredContent.text;
@@ -341,7 +397,7 @@ test('resolved search cache honors TTL, symbols, and multi-origin readPages caps
   // Expire cache at t = 60000.
   now = 60000;
   await callTool(searchDef, { query: 'Cache-Control documentation reference', limit: 4 }, { searchCache: cache });
-  assert.ok(fetchCalls > afterCold, 'expired resolved cache entry must refetch');
+  assert.ok(fetchCalls > afterCold, 'expired provider cache entries must refetch');
 
   // 2. readPages multi-origin concurrency: >3 across distinct hosts, <=3 per host.
   let activeTotal = 0, maxTotal = 0;
