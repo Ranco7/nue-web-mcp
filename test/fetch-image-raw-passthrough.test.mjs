@@ -59,10 +59,10 @@ function makeIhdr(width, height) {
   return pngChunk('IHDR', d);
 }
 
-function makeSolidScanlines(width, height, value) {
+function makeSolidScanlines(width, height, value, compression) {
   const row = Buffer.alloc(1 + width, value);
   row[0] = 0; // PNG filter type 0 (None)
-  return deflateSync(Buffer.concat(Array.from({ length: height }, () => row)));
+  return deflateSync(Buffer.concat(Array.from({ length: height }, () => row)), compression);
 }
 
 function makeFcTl(seq, width, height) {
@@ -92,11 +92,11 @@ function makeTwoFrameApng(width = 1800, height = 100) {
   ]);
 }
 
-function makeFlatPng(width = 2880, height = 1800) {
+function makeFlatPng(width = 2880, height = 1800, compression) {
   return Buffer.concat([
     PNG_SIG,
     makeIhdr(width, height),
-    pngChunk('IDAT', makeSolidScanlines(width, height, 0x20)),
+    pngChunk('IDAT', makeSolidScanlines(width, height, 0x20, compression)),
     pngChunk('IEND', Buffer.alloc(0)),
   ]);
 }
@@ -150,4 +150,44 @@ test('nue_mcp_fetch Direct passes 2880x1800 PNG through verbatim without downsca
   });
   const delivered = assertRawPngPassthrough(result, png);
   assert.deepEqual(listPngChunkTypes(delivered), ['IHDR', 'IDAT', 'IEND']);
+});
+
+test('Direct image base64 matches across native and portable encoders', async () => {
+  const png = makeFlatPng(320, 240, { level: 0 });
+  assert.ok(png.length > 2 * 0x8000);
+  const expected = png.toString('base64');
+  const url = 'https://example.com/large.png';
+  const imageResponse = { status: 200, headers: { 'content-type': 'image/png' } };
+  const node = await fetchDirectImage(url, { ...imageResponse, body: png });
+  assert.equal(node.content.find(block => block.type === 'image').data, expected);
+
+  // Evaluate independent module copies so dispatch is selected on import.
+  const savedBuffer = globalThis.Buffer;
+  const nativeDescriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toBase64');
+  const savedFetch = globalThis.fetch;
+  try {
+    globalThis.Buffer = undefined;
+    const { fetchDirect: portable } = await import('../lib/reader-registry.mjs?portable-image-base64');
+    Object.defineProperty(Uint8Array.prototype, 'toBase64', { configurable: true, value: undefined });
+    const { fetchDirect: fallback } = await import('../lib/reader-registry.mjs?legacy-image-base64');
+    if (nativeDescriptor) Object.defineProperty(Uint8Array.prototype, 'toBase64', nativeDescriptor);
+    else delete Uint8Array.prototype.toBase64;
+    globalThis.Buffer = savedBuffer;
+
+    globalThis.fetch = async input => {
+      assert.equal(String(input?.url ?? input), url);
+      return new Response(png, imageResponse);
+    };
+    for (const read of [portable, fallback]) {
+      const result = await read(url, undefined, true);
+      assert.deepEqual(result.image, {
+        data: expected, mimeType: 'image/png', byteLength: png.length, truncated: false,
+      });
+    }
+  } finally {
+    if (nativeDescriptor) Object.defineProperty(Uint8Array.prototype, 'toBase64', nativeDescriptor);
+    else delete Uint8Array.prototype.toBase64;
+    globalThis.Buffer = savedBuffer;
+    globalThis.fetch = savedFetch;
+  }
 });
