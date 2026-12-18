@@ -11,7 +11,7 @@ The server defaults to **Lite** when `NUE_TOOLSET` is unset. Both toolsets inclu
 | Task | Tool | How to use it |
 | --- | --- | --- |
 | Find sources | `nue_mcp_search` | Pass a `query` to get ranked links and excerpts. |
-| Read a page or public post | `nue_mcp_fetch` | Pass a `url` or a result’s `id`. The response includes `text` and identifies the reader in `metadata.extractor`. |
+| Read a page, post or image | `nue_mcp_fetch` | Pass a `url` or result `id`. For a direct image URL, use `reader:"direct"` to receive the original bytes when the source serves a complete image within size limits, with no resizing or description. |
 | Recover a clipped result | `nue_mcp_read_saved_output` | Use the `id` and optional `offset` in `continuation` to read saved content without revisiting the site. |
 
 For supported public X links, Nue tries FxTwitter first. Set `replies: true` to request replies on X, Reddit or V2EX. For just the V2EX reply identified by `#r_<ID>`, keep the original URL and omit `replies`. Replies can be incomplete. Check `metadata.replyCoverage` or `metadata.discussion.coverage` when present.
