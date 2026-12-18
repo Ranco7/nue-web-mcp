@@ -1,6 +1,6 @@
 {
   "name": "nue-web-mcp",
-  "version": "0.5.6",
+  "version": "2026.12.18",
   "description": "Web reading and search for AI agents over MCP.",
   "type": "module",
   "main": "lib/server.mjs",
