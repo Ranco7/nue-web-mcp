@@ -114,11 +114,11 @@ test('serialized JSON uses serialized spelling and no longer readable bytes than
   assert.equal(upstream,1);
 });
 
-test('Lite keeps its existing offset-only tool schema',async t=>{
+test('legacy NUE_TOOLSET=lite migrates to the Full saved-output schema while keeping offset-only reads intact',async t=>{
   const f=await surface(t,'lite');
   const tool=(await f.list()).tools.find(x=>x.name==='nue_mcp_read_saved_output');
-  assert.equal(tool.inputSchema.properties.findArchive,undefined);
-  assert.equal(tool.outputSchema.properties.archiveMatch,undefined);
+  assert.ok(tool.inputSchema.properties.findArchive);
+  assert.ok(tool.outputSchema.properties.archiveMatch);
   const {id}=await sourceSnapshot('first plain page');
   const out=await f.call('read_output',{id,offset:6});
   assert.equal(out.text,'plain page');

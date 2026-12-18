@@ -75,7 +75,7 @@ test('bounded MCP output keeps the resolved scope alongside evidence', async (t)
   assert.ok(row.passages.some(passage => passage.text.includes(actual)));
 });
 
-test('fetch opens a section and keeps source paging and Lite archive offsets absolute', async t => {
+test('fetch opens a section and keeps source paging and legacy toolset offsets absolute', async t => {
   const u = url + '#selected';
   const html = '<main><p>' + 'Intro text. '.repeat(2800) +
     '</p><h2 id="selected">Selected</h2><p>' + 'Check this 🌕. '.repeat(220) + '</p></main>';
@@ -99,12 +99,13 @@ test('fetch opens a section and keeps source paging and Lite archive offsets abs
   }
   const raw = await read('full', { format: 'raw', maxChars: 1000 });
   assert.equal(raw.text, html.slice(0, 1000));
-  const lite = await read('lite', {});
-  assert.equal(lite.metadata.textStart, start);
-  assert.equal(lite.text, all.slice(start, start + lite.text.length));
-  const output = getTools('full').find(tool => tool.name === 'nue_mcp_read_output');
-  const archive = await callTool(output, { id: lite.continuation.id, maxOutputChars: 100000 });
-  assert.equal(JSON.parse(archive.structuredContent.text).text, all);
+  const legacy = await read('lite', { maxOutputChars: 1200 });
+  assert.equal(legacy.metadata.textStart, start);
+  assert.equal(legacy.text, all.slice(start, start + legacy.text.length));
+  assert.ok(legacy.continuation?.id);
+  const output = getTools().find(tool => tool.name === 'nue_mcp_read_output');
+  const archive = await callTool(output, { id: legacy.continuation.id, maxOutputChars: 100000 });
+  assert.equal(JSON.parse(archive.structuredContent.text).text, all.slice(start));
 });
 
 test('legacy RFC numbered headings require the matching publisher, RFC number and a unique section', async () => {

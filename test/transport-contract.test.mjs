@@ -13,18 +13,18 @@ import worker from '../src/worker.mjs';
 
 const token = 'transport-fixture-token';
 const workerUrl = 'https://worker.example.org/mcp';
-const workerEnv = { NUE_TOOLSET: 'full', MCP_AUTH_TOKEN: token };
+const workerEnv = { MCP_AUTH_TOKEN: token };
 const headers = { authorization: 'Bearer ' + token };
 const client = () => new Client({ name: 'transport-contract', version: '1' });
 
-test('stdio, Streamable HTTP and Worker expose the expected Full tools', async t => {
-  const service = await startHttpServer({ host: '127.0.0.1', port: 0, toolset: 'full', authToken: token });
+test('stdio, Streamable HTTP and Worker expose the expected Full tools by default', async t => {
+  const service = await startHttpServer({ host: '127.0.0.1', port: 0, authToken: token });
   t.after(() => new Promise((resolve, reject) => service.server.close(error => error ? reject(error) : resolve())));
   const transports = [
     new StdioClientTransport({
       command: process.execPath,
       args: [fileURLToPath(new URL('../bin/stdio.mjs', import.meta.url))],
-      env: { NUE_TOOLSET: 'full' },
+      env: {},
       stderr: 'ignore',
     }),
     new StreamableHTTPClientTransport(new URL(service.url), { requestInit: { headers } }),
@@ -150,7 +150,7 @@ test('HTTP research uses the checkpoint directory supplied by the caller', async
   assert.fail('Research did not settle');
 });
 
-test('Full and Lite publish only follow-ups clients can actually call', async t => {
+test('Full publishes only follow-ups clients can actually call, including legacy toolset values', async t => {
   const url = 'https://docs.example.org/audit';
   const surface = new Map();
   let body = 'published text\n'.repeat(16000).trim();
@@ -161,11 +161,12 @@ test('Full and Lite publish only follow-ups clients can actually call', async t 
     : String(u) === url
     ? Promise.resolve(new Response(body, {headers:{'content-type':'text/plain'}}))
     : fetchDefault(u, init));
-  for (const toolset of ['full','lite']) {
+  for (const toolset of [undefined, 'full', 'lite', 'LITE', 'invalid']) {
     const connected = client();
     t.after(() => connected.close());
+    const env = toolset === undefined ? { ...workerEnv } : { ...workerEnv, NUE_TOOLSET: toolset };
     await connected.connect(new StreamableHTTPClientTransport(new URL(workerUrl), {
-      requestInit: {headers}, fetch: (input, init) => worker.fetch(new Request(input, init), {...workerEnv, NUE_TOOLSET:toolset}),
+      requestInit: {headers}, fetch: (input, init) => worker.fetch(new Request(input, init), env),
     }));
     const {tools} = await connected.listTools();
     const call = async (name, args) => {
@@ -173,28 +174,28 @@ test('Full and Lite publish only follow-ups clients can actually call', async t 
       assert.equal(r.isError,undefined,r.content[0].text);
       return r.structuredContent;
     };
-    surface.set(toolset,{tools,call});
+    surface.set(toolset ?? 'default',{tools,call});
   }
-  const full=surface.get('full'), lite=surface.get('lite'), fetchName='nue_mcp_fetch';
-  const schema = surface => surface.tools.find(x=>x.name===fetchName).inputSchema.properties;
+  const full=surface.get('default'), fetchName='nue_mcp_fetch';
+  const schema = s => s.tools.find(x=>x.name===fetchName).inputSchema.properties;
+  const fullToolNames = full.tools.map(x => x.name).sort();
+  assert.equal(fullToolNames.length, 9);
   assert.ok(schema(full).sourceVersion);
-  assert.deepEqual(Object.keys(schema(lite)).sort(), ['id','replies','url']);
+  for (const key of ['full', 'lite', 'LITE', 'invalid']) {
+    const legacy = surface.get(key);
+    assert.deepEqual(legacy.tools.map(x => x.name).sort(), fullToolNames);
+    assert.deepEqual(Object.keys(schema(legacy)).sort(), Object.keys(schema(full)).sort());
+  }
   const inspected=await full.call('nue_mcp_inspect_page',{url:url+'/sections',engine:'local',prompt:'Production replicas',
     schema:{type:'object',properties:{replicas:{type:'integer'}},required:['replicas']}});
   assert.equal(inspected.fields.replicas,5);
   assert.equal(inspected.extraction.status,'complete');
-  const page=await full.call(fetchName, {url, reader:'direct', maxChars:1000});
-  const next=page.metadata.sourceContinuation;
-  assert.equal(next.tool,fetchName);
-  const resumed=await full.call(next.tool,{...next.arguments,maxChars:1000});
-  assert.equal(page.text+resumed.text,body.slice(0,2000));
-
-  const saved=await lite.call(fetchName,{url});
-  assert.equal(saved.metadata?.sourceContinuation,undefined);
-  assert.ok(saved.continuation?.id);
-  body='updated since the Lite preview';
-  const snapshot=await lite.call('nue_mcp_read_output',{id:saved.continuation.id,offset:0,maxOutputChars:10000});
-  assert.ok(snapshot.text.includes('published text'));
-  assert.ok(!snapshot.text.includes('updated since'));
-  assert.ok(!snapshot.text.includes('sourceContinuation'));
+  for (const key of ['default', 'lite']) {
+    const target = surface.get(key);
+    const page=await target.call(fetchName, {url, reader:'direct', maxChars:1000});
+    const next=page.metadata.sourceContinuation;
+    assert.equal(next.tool,fetchName);
+    const resumed=await target.call(next.tool,{...next.arguments,maxChars:1000});
+    assert.equal(page.text+resumed.text,body.slice(0,2000));
+  }
 });

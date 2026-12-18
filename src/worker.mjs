@@ -12,10 +12,9 @@ const toolMetadata = ({ name, title, description, input, output, annotations }) 
   inputSchema: z.toJSONSchema(input, { io: 'input', target: 'draft-7' }),
   outputSchema: z.toJSONSchema(output, { target: 'draft-7' }),
 });
-const workerToolsets = new Map(['lite', 'full'].map(mode => {
-  const defs = getTools(mode, { persistentResearch: false });
-  return [mode, { defs, tools: defs.map(toolMetadata), instructions: getInstructions(mode) }];
-}));
+const workerDefs = getTools({ persistentResearch: false });
+const workerTools = workerDefs.map(toolMetadata);
+const workerInstructions = getInstructions();
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), {
     status,
@@ -65,9 +64,8 @@ export default {
   async fetch(request, env) {
     try {
       const u = new URL(request.url);
-      const toolset = workerToolsets.get(env.NUE_TOOLSET) ?? workerToolsets.get('lite');
       if (u.pathname === '/health' || u.pathname === '/healthz')
-        return json({ ok: true, ...SERVER_INFO, tools: toolset.tools.map((t) => t.name) });
+        return json({ ok: true, ...SERVER_INFO, tools: workerTools.map((t) => t.name) });
       const pathToken = u.pathname.startsWith('/mcp/')
         ? u.pathname.slice(5)
         : '';
@@ -138,14 +136,14 @@ export default {
               : PROTOCOLS.at(-1),
             capabilities: { tools: {} },
             serverInfo: SERVER_INFO,
-            instructions: toolset.instructions,
+            instructions: workerInstructions,
           });
         case 'ping':
           return rpcResult(id, {});
         case 'tools/list':
-          return rpcResult(id, { tools: toolset.tools });
+          return rpcResult(id, { tools: workerTools });
         case 'tools/call':
-          return rpcResult(id, await invoke(toolset.defs, msg.params, env, request.signal));
+          return rpcResult(id, await invoke(workerDefs, msg.params, env, request.signal));
         default:
           return rpcError(id, -32601, 'Method not found');
       }

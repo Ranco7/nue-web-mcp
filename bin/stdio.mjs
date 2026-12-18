@@ -7,8 +7,10 @@
  */
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { createServer, SERVER_INFO } from '../lib/server.mjs';
+import { createServer, SERVER_INFO, retiredToolsetNotice } from '../lib/server.mjs';
 
 const transport = new StdioServerTransport();
 await createServer().connect(transport);
 process.stderr.write(`${SERVER_INFO.title} connected over stdio\n`);
+const toolsetNotice = retiredToolsetNotice(process.env.NUE_TOOLSET);
+if (toolsetNotice) process.stderr.write(`${toolsetNotice}\n`);

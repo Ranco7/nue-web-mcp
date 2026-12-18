@@ -12,7 +12,7 @@ import worker from '../src/worker.mjs';
 
 const token = 'http-transport-fixture-token';
 const workerUrl = 'https://worker.example.org/mcp';
-const workerEnv = { NUE_TOOLSET: 'lite', MCP_AUTH_TOKEN: token };
+const workerEnv = { MCP_AUTH_TOKEN: token };
 const rpcAccept = 'application/json, text/event-stream';
 
 function trackIntervals(t) {

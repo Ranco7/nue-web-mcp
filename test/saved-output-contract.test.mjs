@@ -9,7 +9,7 @@ async function surface(t, mode) {
   t.after(() => c.close());
   await c.connect(new StreamableHTTPClientTransport(new URL('https://worker.example.org/mcp'), {
     requestInit: { headers: { authorization: 'Bearer example-test-token' } },
-    fetch: (input, init) => worker.fetch(new Request(input, init), { NUE_TOOLSET: mode, MCP_AUTH_TOKEN: 'example-test-token' }),
+    fetch: (input, init) => worker.fetch(new Request(input, init), { ...(mode !== undefined && { NUE_TOOLSET: mode }), MCP_AUTH_TOKEN: 'example-test-token' }),
   }));
   await c.listTools(); // validate tool results against the advertised output schemas
   return async (name, args) => {
@@ -52,7 +52,7 @@ test('a saved URL-only batch is searchable within the actual body window, withou
   assert.equal(requests, 2);
 });
 
-test('searching a URL returns intact Unicode and reuses the already-read tail in Full and Lite', async t => {
+test('searching a URL returns intact Unicode and reuses the already-read tail across default and legacy toolset configs', async t => {
   const url = 'https://docs.example.org/almanac';
   const body = '汉'.repeat(799) + '🌙附注：这句已有原文。';
   let requests = 0;
@@ -61,7 +61,7 @@ test('searching a URL returns intact Unicode and reuses the already-read tail in
     requests++;
     return new Response(body, { headers: { 'content-type': 'text/plain;charset=utf-8' } });
   });
-  for (const mode of ['full', 'lite']) {
+  for (const mode of [undefined, 'full', 'lite']) {
     const call = await surface(t, mode);
     const before = requests;
     const result = await call('search', { query: url });
