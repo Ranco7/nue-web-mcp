@@ -36,9 +36,9 @@ test('only Node Full publishes charged-attempt accounting and the unused-allowan
   assert.equal(plan.structuredContent.used,undefined);
 });
 
-test('authenticated Worker Full and Lite keep their catalogues without persistent Research',async t=>{
-  for(const mode of ['full','lite']) {
-    const env={NUE_TOOLSET:mode,MCP_AUTH_TOKEN:'local-catalogue-fixture-only'};
+test('authenticated Worker exposes the Full catalogue without persistent Research across default and legacy toolset values',async t=>{
+  for(const mode of [undefined,'full','lite','LITE','invalid']) {
+    const env={...(mode!==undefined&&{NUE_TOOLSET:mode}),MCP_AUTH_TOKEN:'local-catalogue-fixture-only'};
     const client=new Client({name:'worker-budget-help-boundary',version:'1'});
     t.after(()=>client.close());
     await client.connect(new StreamableHTTPClientTransport(new URL('https://worker.example.org/mcp/catalogue'),{
@@ -47,7 +47,7 @@ test('authenticated Worker Full and Lite keep their catalogues without persisten
     }));
     const {tools}=await client.listTools();
     assert.equal(tools.some(tool=>tool.name===name),false);
-    assert.equal(tools.length,mode==='full'?9:3);
+    assert.equal(tools.length,9);
     assert.ok(tools.some(tool=>tool.name==='nue_mcp_read_saved_output'));
   }
 });

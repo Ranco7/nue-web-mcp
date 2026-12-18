@@ -8,10 +8,12 @@
  */
 
 import { startHttpServer } from '../lib/http.mjs';
-import { SERVER_INFO } from '../lib/server.mjs';
+import { SERVER_INFO, retiredToolsetNotice } from '../lib/server.mjs';
 
 const { port, url } = await startHttpServer();
 process.stderr.write(`${SERVER_INFO.title} listening on ${url} (port ${port})\n`);
+const toolsetNotice = retiredToolsetNotice(process.env.NUE_TOOLSET);
+if (toolsetNotice) process.stderr.write(`${toolsetNotice}\n`);
 
 /** Shut down cleanly so container orchestrators can roll instances. */
 for (const signal of ['SIGINT', 'SIGTERM']) {

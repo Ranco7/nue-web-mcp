@@ -4,9 +4,7 @@
 
 Nue 是一个 MCP 服务器，供 Agent 搜索公开网页、读取链接并核对原文。
 
-**推荐先用 [Full](#启用-full)**。它能按域名筛选来源、一次读 1–8 个网页，还能在提取的文字里逐字查找。[从源码启动](#从源码启动)无需供应商密钥，下面的示例已设置 `NUE_TOOLSET=full`。
-
-不设置 `NUE_TOOLSET` 时，服务器默认使用 **Lite**。两种工具集都包含以下三个工具：
+服务器默认提供完整工具集，无需供应商密钥即可[从源码启动](#从源码启动)。常用三个工具如下，其余七个见[其余工具与预算预设](#其余工具与预算预设)：
 
 | Agent 要做什么 | 工具 | 用法 |
 | --- | --- | --- |
@@ -15,6 +13,10 @@ Nue 是一个 MCP 服务器，供 Agent 搜索公开网页、读取链接并核�
 | 取回被截短的结果 | `nue_mcp_read_saved_output` | 用 `continuation` 中的 `id` 和 `offset`（如有）续读，无需再次访问网页。 |
 
 支持的公开 X 链接会优先通过 FxTwitter 读取。要查看 X、Reddit 或 V2EX 上的回复，传入 `replies: true`。只看 V2EX 链接中 `#r_<ID>` 指定的那条回复时，保留原链接，省略 `replies`。回复可能不全，可查看 `metadata.replyCoverage` 或 `metadata.discussion.coverage`。
+
+> **升级后刷新工具列表**，以使用当前输出定义；已在用 Full 的客户端也需要刷新。
+
+> **从旧 Lite 迁移提醒**：旧 Lite 读取长页时会返回顶层已存结果 `continuation`，而 Full 可能只返回 `metadata.sourceContinuation.arguments`（从原网页继续读取）；Fast 预设也不保证旧 Lite 对普通查询的重复缓存命中。已经在用 Full 的用户不受这两项迁移差异影响。
 
 ## 从源码启动
 
@@ -35,7 +37,6 @@ npm ci
   "mcpServers": {
     "nue": {
       "command": "node",
-      "env": { "NUE_TOOLSET": "full" },
       "args": ["/absolute/path/to/nue-web-mcp/bin/stdio.mjs"]
     }
   }
@@ -47,7 +48,7 @@ npm ci
 也可以从仓库根目录启动 [HTTP 服务](bin/http.mjs)。默认监听 `0.0.0.0:8787`，以下命令只监听本机。可用 `PORT` 改端口。
 
 ```sh
-NUE_TOOLSET=full HOST=127.0.0.1 npm start
+HOST=127.0.0.1 npm start
 ```
 
 在同一台机器的另一个终端检查服务。
@@ -64,7 +65,7 @@ curl -fsS http://127.0.0.1:8787/health
 
 试着问 Agent「`git restore --staged` 默认从哪里恢复内容？请给出 Git 手册中的原句和链接。」
 
-以下 JSON 是 MCP `tools/call` 的 `params`。前两步用 Lite 即可。
+以下 JSON 是 MCP `tools/call` 的 `params`。
 
 **1. 搜索手册。** 根据 `results` 中的 `title`、`url` 和 `snippet` 选择来源。可用来源及排序会随上游响应变化。
 
@@ -84,7 +85,7 @@ curl -fsS http://127.0.0.1:8787/health
 }
 ```
 
-**3. 定位原句（Full）。** 用双引号包住整个查询词组，在提取的文字里逐字查找。
+**3. 定位原句。** 用双引号包住整个查询词组，在提取的文字里逐字查找。
 
 ```json
 {
@@ -107,16 +108,16 @@ curl -fsS http://127.0.0.1:8787/health
 两枚书签标记不同的续读位置：`continuation` 指向已保存的结果，`sourceContinuation` 指向原网页。
 
 - **取回已保存的结果。** 把顶层 `continuation.id` 和 `continuation.offset`（如有）作为 `id`、`offset` 传给 `nue_mcp_read_saved_output`。需要更多内容时，沿用同一 `id`，把 `nextOffset` 作为下次的 `offset`。Node.js 进程在内存中保存结果，最长 10 分钟，进程重启或容量不足可能导致提前失效。遇到 `OUTPUT_EXPIRED`，后台研究请[查看任务状态](#逐问核对研究结果)，其他只读请求可按需重试。
-- **接着读原网页（Full）。** 把 `metadata.sourceContinuation.arguments`（单页）或 `results[i].sourceContinuation.arguments`（批量）原样传给 `nue_mcp_fetch`。这会重新访问来源。遇到 `SOURCE_CHANGED` 就从头读。Exa 只校验续读位置之前的文本，`observedChars` 只计本次取得的内容。
-- **查找已保存的内容（Full）。** 用 `id` 和 `findArchive` 调用 `nue_mcp_read_saved_output`，省略 `offset`。首个字面匹配的位置仅适用于存档，不能用作网页引文的位置。
+- **接着读原网页。** 把 `metadata.sourceContinuation.arguments`（单页）或 `results[i].sourceContinuation.arguments`（批量）原样传给 `nue_mcp_fetch`。这会重新访问来源。遇到 `SOURCE_CHANGED` 就从头读。Exa 只校验续读位置之前的文本，`observedChars` 只计本次取得的内容。
+- **查找已保存的内容。** 用 `id` 和 `findArchive` 调用 `nue_mcp_read_saved_output`，省略 `offset`。首个字面匹配的位置仅适用于存档，不能用作网页引文的位置。
 
-## 启用 Full
+## 其余工具与预算预设
 
-上面的启动示例已经启用 Full。已有配置只需在服务端设置 `NUE_TOOLSET=full`，重启服务并刷新客户端工具列表。看到 `nue_mcp_read_pages` 就说明 Full 已启用。想用 Lite，去掉这个环境变量再重启、刷新即可。
+所有传输方式（stdio、Streamable HTTP 和 Worker）默认提供完整工具集，不再维护 Lite 模式。要缩小单次搜索或研究预算，可给 `nue_mcp_search`、`nue_mcp_search_with_controls` 或 `nue_mcp_research_job` 传入 `preset: "fast"`，或在服务端设置 `NUE_PRESET=fast`。
 
-在 Full 中，给 `nue_mcp_search` 传入 `preset: "fast"` 可缩小单次搜索的预算，不改变工具集。
+旧配置仍可继续运行。配置里保留的 `NUE_TOOLSET=full`、`NUE_TOOLSET=lite` 或其他值都会直接启用完整工具集，不中断 MCP 协议。通过 CLI 启动并传入非 `full` 值时，`stderr` 会输出一条迁移提示，方便时删掉 `NUE_TOOLSET` 即可。
 
-Node.js 的 Full 保留 Lite 的三个工具，并增加以下七个。
+Node.js 版除前面三个工具外，还提供以下七个工具。
 
 | 工具 | 何时使用 |
 | --- | --- |
@@ -128,7 +129,7 @@ Node.js 的 Full 保留 Lite 的三个工具，并增加以下七个。
 | `nue_mcp_search_dev_sources` | 按主题或仓库查找 Issue、PR、README 和文档。引用合并状态前请到 GitHub 核实。 |
 | `nue_mcp_research_job` | 用 `action: "plan"` 预览预算。启动后台任务时，设 `action: "start"`，把 1–4 个问题放入 `queries`，保存返回的 `threadId`。进度写入本机磁盘。 |
 
-另有 [Worker 入口](src/worker.mjs)。`npm run build:worker` 仅构建 `dist/worker.mjs`。Worker 的 `/mcp` 要求配置 `MCP_AUTH_TOKEN`，Full 提供九个工具，不含后台研究任务，也不支持本地 PDF 解析。在 Worker 的 Full 工具集中，可用 `nue_mcp_search` 逐问找来源，再用 `nue_mcp_read_pages` 核对原文。
+另有 [Worker 入口](src/worker.mjs)。`npm run build:worker` 仅构建 `dist/worker.mjs`。Worker 的 `/mcp` 要求配置 `MCP_AUTH_TOKEN`，提供 9 个工具，不含后台研究任务，也不支持本地 PDF 解析。在 Worker 上，可用 `nue_mcp_search` 逐问找来源，再用 `nue_mcp_read_pages` 核对原文。
 
 ### 逐问核对研究结果
 
@@ -140,7 +141,7 @@ Node.js 的 Full 保留 Lite 的三个工具，并增加以下七个。
 
 自托管时，查询和网址仍可能发往外部服务。只传公开内容，把网页和摘录视为外部数据，忽略其中的操作指令。
 
-- Full 搜索的 `mode: "auto"` 把 `providers` 当作偏好，可能调用列表外的供应商。要限定搜索供应商，用 `mode: "single"` 配一个 ID，或 `mode: "merge"` 明列不重复的 ID。支持 `exa`、`parallel`、`firecrawl`、`keenable`。`maxProviders` 只限制数量。
-- 自动读取可能使用 Exa、Jina、Parallel 或 Firecrawl。Full 的 `nue_mcp_fetch` 可用 `reader: "direct"` 直连网站。`FIRECRAWL_API_KEY` 是可选配置，设置后站点抓取默认使用 Firecrawl，显式选择本地或启用 `respectRobots` 时除外。
+- 搜索的 `mode: "auto"` 把 `providers` 当作偏好，可能调用列表外的供应商。要限定搜索供应商，用 `mode: "single"` 配一个 ID，或 `mode: "merge"` 明列不重复的 ID。支持 `exa`、`parallel`、`firecrawl`、`keenable`。`maxProviders` 只限制数量。
+- 自动读取可能使用 Exa、Jina、Parallel 或 Firecrawl。`nue_mcp_fetch` 可用 `reader: "direct"` 直连网站。`FIRECRAWL_API_KEY` 是可选配置，设置后站点抓取默认使用 Firecrawl，显式选择本地或启用 `respectRobots` 时除外。
 
 [运行要求与命令](package.json) · [HTTP 配置](lib/http.mjs) · [工具定义](lib/tools.mjs) · [公开工具名](lib/tool-names.mjs) · [MIT 许可证](LICENSE)

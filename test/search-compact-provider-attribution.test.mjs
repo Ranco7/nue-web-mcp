@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { callTool, getTools } from '../lib/tools.mjs';
 
-const def = name => getTools(name === 'search' ? 'lite' : 'full').find(x => x.name === 'nue_mcp_' + name);
+const def = name => getTools().find(x => x.name === 'nue_mcp_' + name);
 const envelope = rows => ({ result:{ structuredContent:{ results:rows } } });
 const urls = { exa:'https://mcp.exa.ai/mcp', parallel:'https://search.parallel.ai/mcp',
   keenable:'https://api.keenable.ai/v1/search/public' };

@@ -184,7 +184,7 @@ test('redirect provenance follows the actual final URI, preserves query paramete
   await assert.rejects(cold({ ...opt, id: orphaned }), /exact final URL/u, 'a digest cannot be copied to another cursor');
   assert.deepEqual(fetched, [from, final]);
   const liteFind = await workerCall('lite')('read_output', opt);
-  error(liteFind, /unrecognized|invalid/i);
+  assert.deepEqual(ok(liteFind), hot);
 });
 
 test('no old archive, serialized JSON, non-plain response, partial range or supplied metadata is promoted to searchable text', async t => {

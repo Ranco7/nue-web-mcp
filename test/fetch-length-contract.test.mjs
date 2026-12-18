@@ -7,7 +7,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 const url='https://example.org/nue-fetch-fixture';
 const body='x'.repeat(999)+'\u{1f319}'+'a'.repeat(17000)+'\u53ef'.repeat(7500)+' fin';
-test('Full fetch honors source paging, budgets and Unicode; Lite archives the whole source', async () => {
+test('Full fetch honors source paging, budgets and Unicode; legacy toolset:lite maps to Full', async () => {
 const f=globalThis.fetch;
 let fetches=0;
 globalThis.fetch=async(u,o)=>{
@@ -75,12 +75,11 @@ try{
  assert.equal(fullPage.v.text,body.slice(0,6000));
  assert.equal(fullPage.v.metadata.nextOffset,6000);
  const l=await call(lite,'fetch',{url});
- assert.ok(l.continuation?.id);
- const fullLite=await archive(lite,l.continuation.id,3500,4500);
- assert.equal(fullLite.v.text,body);
- assert.equal(fullLite.v.metadata.truncated,false);
- assert.equal(fullLite.v.metadata.attempts,undefined);
- const w=await worker.fetch(new Request('https://worker.example/mcp/nue-test-only',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',method:'tools/call',id:1,params:{name:'nue_mcp_fetch',arguments:{url,reader:'direct',maxChars:1000}}})}),{NUE_TOOLSET:'full',MCP_AUTH_TOKEN:'nue-test-only'});
+ assert.equal(l.text,body.slice(0,12000));
+ assert.equal(l.metadata.nextOffset,12000);
+ assert.ok(Array.isArray(l.metadata.attempts));
+ assert.equal(l.metadata.sourceContinuation?.tool,'nue_mcp_fetch');
+ const w=await worker.fetch(new Request('https://worker.example/mcp/nue-test-only',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',method:'tools/call',id:1,params:{name:'nue_mcp_fetch',arguments:{url,reader:'direct',maxChars:1000}}})}),{NUE_TOOLSET:'lite',MCP_AUTH_TOKEN:'nue-test-only'});
  const j=await w.json();
  assert.equal(j.result.structuredContent.text.length,999);
  assert.equal(j.result.structuredContent.metadata.nextOffset,999);

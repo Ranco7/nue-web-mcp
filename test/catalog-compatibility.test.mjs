@@ -12,9 +12,9 @@ const aliases = [
   ['nue_mcp_research', 'nue_mcp_research_job'],
 ];
 
-for (const toolset of ['full', 'lite']) {
-  test(toolset + ': one catalog name per tool; saved calls use the same schema and implementation', async t => {
-    const server = createServer({ toolset, apiKey: '' });
+for (const toolset of [undefined, 'full', 'lite', 'LITE', 'invalid']) {
+  test(String(toolset ?? 'default') + ': one catalog name per Full tool; saved calls use the same schema and implementation', async t => {
+    const server = createServer({ ...(toolset !== undefined && { toolset }), apiKey: '' });
     const client = new Client({ name: 'catalog-compatibility', version: '1' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(a);
@@ -30,7 +30,7 @@ for (const toolset of ['full', 'lite']) {
       return Response.json({ number: 8, html_url: issue, title: 'Catalog', body: 'Entry' });
     });
     const { tools } = await client.listTools();
-    assert.equal(tools.length, toolset === 'full' ? 10 : 3);
+    assert.equal(tools.length, 10);
     assert.equal(new Set(tools.map(tool => tool.name)).size, tools.length);
     const cursor = await jsonSnapshot({ text: '读档🌙'.repeat(600) });
     assert.equal(cursor.tool, 'nue_mcp_read_output');
@@ -44,14 +44,7 @@ for (const toolset of ['full', 'lite']) {
       const [oldName, currentName] = pair;
       const exposed = tools.find(tool => tool.name === currentName);
       assert.ok(!tools.some(tool => tool.name === oldName));
-      if (toolset === 'lite' && i > 0) {
-        assert.equal(exposed, undefined);
-        for (const name of pair) {
-          const reply = await client.callTool({ name, arguments: inputs[i] });
-          assert.equal(reply.isError, true);
-        }
-        continue;
-      }
+      assert.ok(exposed, currentName);
       assert.equal(exposed.annotations.readOnlyHint, currentName !== 'nue_mcp_research_job');
       const results = [];
       for (const name of pair) {

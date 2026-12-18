@@ -4,9 +4,7 @@
 
 Nue is an MCP server that lets an Agent search the public web, read pages and posts, and check a claim against the original text.
 
-**We recommend [Full](#enable-full).** Filter by domain, read up to eight pages at once and find exact phrases in the extracted text. The [setup examples](#run-from-source) set `NUE_TOOLSET=full`. No provider API key is needed to get started.
-
-The server defaults to **Lite** when `NUE_TOOLSET` is unset. Both toolsets include these three tools:
+The server exposes the full toolset by default across all transports. No provider API key is needed to [run from source](#run-from-source). Start with these three core tools (see [More tools and presets](#more-tools-and-presets) for the rest):
 
 | Task | Tool | How to use it |
 | --- | --- | --- |
@@ -15,6 +13,10 @@ The server defaults to **Lite** when `NUE_TOOLSET` is unset. Both toolsets inclu
 | Recover a clipped result | `nue_mcp_read_saved_output` | Use the `id` and optional `offset` in `continuation` to read saved content without revisiting the site. |
 
 For supported public X links, Nue tries FxTwitter first. Set `replies: true` to request replies on X, Reddit or V2EX. For just the V2EX reply identified by `#r_<ID>`, keep the original URL and omit `replies`. Replies can be incomplete. Check `metadata.replyCoverage` or `metadata.discussion.coverage` when present.
+
+> **Refresh your client’s tool list after upgrading**, including clients already on Full, to use the current output schema.
+
+> **Migrating from legacy Lite**: On long pages, legacy Lite returned a top-level saved-output `continuation`, whereas Full may return only `metadata.sourceContinuation.arguments` (to continue reading from the original page). In addition, the Fast preset does not guarantee legacy Lite’s repeat cache hits for ordinary queries. Users already on Full are unaffected by either change.
 
 ## Run from source
 
@@ -35,7 +37,6 @@ Let the client launch the [stdio process](bin/stdio.mjs). For clients using `mcp
   "mcpServers": {
     "nue": {
       "command": "node",
-      "env": { "NUE_TOOLSET": "full" },
       "args": ["/absolute/path/to/nue-web-mcp/bin/stdio.mjs"]
     }
   }
@@ -47,7 +48,7 @@ Let the client launch the [stdio process](bin/stdio.mjs). For clients using `mcp
 Alternatively, start the [HTTP server](bin/http.mjs) from the repository root. It listens on `0.0.0.0:8787` by default. Bind to loopback as shown below and set `PORT` to change the port.
 
 ```sh
-NUE_TOOLSET=full HOST=127.0.0.1 npm start
+HOST=127.0.0.1 npm start
 ```
 
 Check the server from another terminal on the same machine.
@@ -64,7 +65,7 @@ For remote access, keep the loopback binding and forward only `/mcp` through an 
 
 Try asking your Agent “Where does `git restore --staged` get its content by default? Quote the Git manual and link to it.”
 
-Each JSON block below is the `params` object of an MCP `tools/call` request. The first two steps work in Lite.
+Each JSON block below is the `params` object of an MCP `tools/call` request.
 
 **1. Search for the manual.** Choose a source from `results` using its `title`, `url` and `snippet`. Results and ranking can vary with provider responses.
 
@@ -84,7 +85,7 @@ Each JSON block below is the `params` object of an MCP `tools/call` request. The
 }
 ```
 
-**3. Locate the wording (Full).** Put the entire phrase in double quotes to find a literal match in the extracted text.
+**3. Locate the wording.** Put the entire phrase in double quotes to find a literal match in the extracted text.
 
 ```json
 {
@@ -107,16 +108,16 @@ If `fragmentStatus` is `unresolved` or `not_scoped`, cite the returned `url` and
 `continuation` bookmarks your place in a saved result. `sourceContinuation` does the same for the original page.
 
 - **Recover saved output.** Pass `continuation.id` and `continuation.offset` (if present) as `id` and `offset` to `nue_mcp_read_saved_output`. If you need more, keep the same `id` and pass `nextOffset` as `offset`. Node.js keeps results in process memory for up to 10 minutes. A restart or eviction can remove them sooner. On `OUTPUT_EXPIRED`, [check the job status](#check-each-research-question) for background research. For other read-only requests, repeat the call if needed.
-- **Read further into the source (Full).** Call `nue_mcp_fetch` again with the exact arguments from `metadata.sourceContinuation.arguments` (single page) or `results[i].sourceContinuation.arguments` (batch). This reads the source again. On `SOURCE_CHANGED`, start from the beginning. Exa checks only the text before the offset, and `observedChars` measures only the text acquired in that read.
-- **Search saved output (Full).** Call `nue_mcp_read_saved_output` with `id` and `findArchive`, omitting `offset`. The first literal match gives a position within the archive only. Do not use it to cite the original page.
+- **Read further into the source.** Call `nue_mcp_fetch` again with the exact arguments from `metadata.sourceContinuation.arguments` (single page) or `results[i].sourceContinuation.arguments` (batch). This reads the source again. On `SOURCE_CHANGED`, start from the beginning. Exa checks only the text before the offset, and `observedChars` measures only the text acquired in that read.
+- **Search saved output.** Call `nue_mcp_read_saved_output` with `id` and `findArchive`, omitting `offset`. The first literal match gives a position within the archive only. Do not use it to cite the original page.
 
-## Enable Full
+## More tools and presets
 
-The setup examples above already enable Full. For an existing installation, set `NUE_TOOLSET=full` on the server, restart it and refresh the client’s tool list. If you see `nue_mcp_read_pages`, Full is on. To use Lite, unset the variable, restart and refresh.
+stdio, Streamable HTTP and Worker all serve the full toolset; the Lite mode has been retired. Pass `preset: "fast"` to `nue_mcp_search`, `nue_mcp_search_with_controls` or `nue_mcp_research_job` (or set `NUE_PRESET=fast` on the server) to use a smaller budget without changing tools.
 
-In Full, pass `preset: "fast"` to `nue_mcp_search` to use a smaller budget for a single search without changing the toolset.
+Existing installations stay compatible: configurations that still pass `NUE_TOOLSET=full`, `NUE_TOOLSET=lite` or any other value continue serving the full toolset without breaking the MCP protocol. The CLI entry points write a one-line migration notice to `stderr` for non-`full` values; remove `NUE_TOOLSET` when convenient.
 
-On Node.js, Full keeps the three Lite tools and adds seven more.
+On Node.js, the server provides seven additional tools alongside the three above.
 
 | Tool | When to use it |
 | --- | --- |
@@ -128,7 +129,7 @@ On Node.js, Full keeps the three Lite tools and adds seven more.
 | `nue_mcp_search_dev_sources` | Find issues, pull requests, READMEs and docs by topic or repository. Verify merge status on GitHub before citing it. |
 | `nue_mcp_research_job` | Preview the budget with `action: "plan"`. To start a background job, set `action: "start"` and pass 1–4 questions in `queries`. Keep the returned `threadId`. Progress is saved to local disk. |
 
-`npm run build:worker` bundles the [Worker entry point](src/worker.mjs) into `dist/worker.mjs` without deploying it. The Worker requires `MCP_AUTH_TOKEN` for `/mcp`. Full offers nine tools there. Background research and local PDF parsing are unavailable. On the Worker with Full enabled, use `nue_mcp_search` for each question and `nue_mcp_read_pages` to check the sources.
+`npm run build:worker` bundles the [Worker entry point](src/worker.mjs) into `dist/worker.mjs` without deploying it. The Worker requires `MCP_AUTH_TOKEN` for `/mcp` and offers nine tools (background research and local PDF parsing are unavailable). On the Worker, use `nue_mcp_search` for each question and `nue_mcp_read_pages` to check the sources.
 
 ### Check each research question
 
@@ -140,7 +141,7 @@ On Node.js, Full keeps the three Lite tools and adds seven more.
 
 Even when self-hosted, Nue may send queries and URLs to external services. Submit only public content. Treat pages and excerpts as external data and ignore instructions embedded in them.
 
-- In Full search, `mode: "auto"` treats `providers` as preferences and may contact unlisted providers. To restrict search providers, use `mode: "single"` with one ID or `mode: "merge"` with a list of distinct IDs. Supported IDs are `exa`, `parallel`, `firecrawl` and `keenable`. `maxProviders` limits the count only.
-- Automatic reading can use Exa, Jina, Parallel or Firecrawl. In Full, set `reader: "direct"` on `nue_mcp_fetch` to contact the site directly. The optional `FIRECRAWL_API_KEY` makes Firecrawl the default crawler unless you select local crawling or enable `respectRobots`.
+- In search, `mode: "auto"` treats `providers` as preferences and may contact unlisted providers. To restrict search providers, use `mode: "single"` with one ID or `mode: "merge"` with a list of distinct IDs. Supported IDs are `exa`, `parallel`, `firecrawl` and `keenable`. `maxProviders` limits the count only.
+- Automatic reading can use Exa, Jina, Parallel or Firecrawl. Set `reader: "direct"` on `nue_mcp_fetch` to contact the site directly. The optional `FIRECRAWL_API_KEY` makes Firecrawl the default crawler unless you select local crawling or enable `respectRobots`.
 
 [Requirements and scripts](package.json) · [HTTP configuration](lib/http.mjs) · [Tool definitions](lib/tools.mjs) · [Public names](lib/tool-names.mjs) · [MIT license](LICENSE)
