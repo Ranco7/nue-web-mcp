@@ -33,7 +33,7 @@ test('stdio, Streamable HTTP and Worker expose the expected Full tools', async t
       fetch: (input, init) => worker.fetch(new Request(input, init), workerEnv),
     }),
   ];
-  const names = [];
+  const names = [], inspectTitles = [];
   for (const transport of transports) {
     const connected = client();
     await connected.connect(transport);
@@ -41,6 +41,7 @@ test('stdio, Streamable HTTP and Worker expose the expected Full tools', async t
       const { tools } = await connected.listTools();
       names.push(tools.map(tool => tool.name).sort());
       const inspect = tools.find(tool => tool.name === 'nue_mcp_inspect_page');
+      inspectTitles.push(inspect.title);
       assert.deepEqual(inspect.inputSchema.properties.engine.enum, ['local', 'firecrawl']);
       const reply = await connected.callTool({
         name: inspect.name, arguments: { url: 'not a URL', engine: 'local' },
@@ -53,6 +54,43 @@ test('stdio, Streamable HTTP and Worker expose the expected Full tools', async t
   }
   assert.deepEqual(names[1], names[0]);
   assert.deepEqual(names[2], names[0].filter(name => name !== 'nue_mcp_research_job'));
+  assert.match(inspectTitles[0], /\bPDFs?\b/iu);
+  assert.match(inspectTitles[1], /\bPDFs?\b/iu);
+  assert.doesNotMatch(inspectTitles[2], /\bPDFs?\b/iu);
+});
+
+test('Worker checks MCP protocol versions before rejecting stateless GET and DELETE', async () => {
+  const headersFor = version => ({
+    ...headers,
+    origin: 'https://allowed.example',
+    ...(version !== undefined && { 'mcp-protocol-version': version }),
+  });
+  const env = { ...workerEnv, ALLOWED_ORIGINS: 'https://allowed.example' };
+  for (const method of ['GET', 'DELETE']) {
+    const request = version => worker.fetch(new Request(workerUrl, {
+      method, headers: headersFor(version),
+    }), env);
+    for (const version of ['2099-01-01', '2024-11-05', '']) {
+      const reply = await request(version);
+      assert.equal(reply.status, 400);
+      assert.deepEqual(await reply.json(), {
+        jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Unsupported MCP protocol version' },
+      });
+    }
+    for (const version of [undefined, '2025-03-26', '2025-06-18', '2025-11-25']) {
+      const reply = await request(version);
+      assert.equal(reply.status, 405);
+      assert.equal(reply.headers.get('allow'), 'POST');
+      assert.deepEqual(await reply.json(), { error: 'POST only' });
+    }
+  }
+  for (const method of ['OPTIONS', 'HEAD', 'PUT']) {
+    const reply = await worker.fetch(new Request(workerUrl, {
+      method, headers: headersFor('2099-01-01'),
+    }), env);
+    assert.equal(reply.status, 405);
+    assert.equal(reply.headers.get('allow'), 'POST');
+  }
 });
 
 test('Worker negotiates unknown initialization versions and rejects invalid requests', async () => {

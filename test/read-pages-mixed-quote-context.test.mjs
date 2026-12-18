@@ -98,3 +98,19 @@ test('serialized capacity boundaries do not crowd out evidence or modify the arc
   assert.ok(plus.results[0].passages[0].before||plus.results[0].passages[0].after);
   assert.ok(Buffer.byteLength(JSON.stringify(plus))<=size+48);
 });
+test('a clipped mixed preview can retain the full literal context without changing its archive or other row',async t=>{
+  const f=await surface(t), request=args('"'+needle+'"');
+  const wide=await f.call('read_pages',request);
+  const raw=JSON.stringify(noContext(wide));
+  const preview=await f.call('read_pages',{...request,maxUtf8Bytes:3500});
+  assert.ok(preview.responseTruncated);
+  assert.deepEqual(preview.results[0],wide.results[0]);
+  assert.ok(preview.results[1].passages.some(p=>p.text.includes('North America / Starter bundle: $1017')));
+  const saved=await f.call('read_output',{id:preview.continuation.id,maxOutputChars:30000,maxUtf8Bytes:30000});
+  assert.equal(saved.text,raw);
+  const bytes=Buffer.byteLength(JSON.stringify(preview));
+  const tight=await f.call('read_pages',{...request,maxUtf8Bytes:3500,maxTokens:bytes-1});
+  assert.ok(Buffer.byteLength(JSON.stringify(tight))<bytes);
+  assert.deepEqual(tight,{...noContext(preview),continuation:{...preview.continuation,id:tight.continuation.id}});
+  assert.equal(f.requests.length,6);
+});

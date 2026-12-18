@@ -5,7 +5,10 @@ import { getTools, getInstructions, SERVER_INFO, callTool } from '../lib/tools.m
 import { timingSafeEqual, readBoundedBytes } from '../lib/util.mjs';
 const PROTOCOLS = ['2025-03-26', '2025-06-18', '2025-11-25'];
 const toolMetadata = ({ name, title, description, input, output, annotations }) => ({
-  name: publicToolName(name), title, description, annotations,
+  name: publicToolName(name),
+  // Worker PDF parsing is hosted-only; the shared description explains it.
+  title: name === 'nue_mcp_inspect_page' ? 'Extract fields or check a document for changes' : title,
+  description, annotations,
   inputSchema: z.toJSONSchema(input, { io: 'input', target: 'draft-7' }),
   outputSchema: z.toJSONSchema(output, { target: 'draft-7' }),
 });
@@ -25,6 +28,11 @@ const json = (data, status = 200, extra = {}) =>
 const rpcError = (id, code, message, status) =>
   json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, status);
 const rpcResult = (id, result) => json({ jsonrpc: '2.0', id, result });
+function protocolVersionError(request) {
+  const protocol = request.headers.get('mcp-protocol-version');
+  if (protocol !== null && !PROTOCOLS.includes(protocol))
+    return rpcError(null, -32000, 'Unsupported MCP protocol version', 400);
+}
 const toolError = (message) => ({
   isError: true,
   content: [{ type: 'text', text: message }],
@@ -84,8 +92,11 @@ export default {
         return json({ error: 'unauthorized' }, 401, {
           'www-authenticate': 'Bearer realm="chatgpt-web-tools"',
         });
-      if (request.method !== 'POST')
-        return json({ error: 'POST only' }, 405, { allow: 'POST' });
+      const method = request.method;
+      if (method !== 'POST') {
+        const protocolError = (method === 'GET' || method === 'DELETE') ? protocolVersionError(request) : undefined;
+        return protocolError ?? json({ error: 'POST only' }, 405, { allow: 'POST' });
+      }
       if (
         !(request.headers.get('content-type') ?? '')
           .toLowerCase()
@@ -113,9 +124,10 @@ export default {
         (Object.hasOwn(msg, 'id') && typeof msg.id !== 'string' && !Number.isFinite(msg.id))
       )
         return rpcError(null, -32600, 'Invalid Request', 400);
-      const protocol = request.headers.get('mcp-protocol-version');
-      if (msg.method !== 'initialize' && protocol !== null && !PROTOCOLS.includes(protocol))
-        return rpcError(null, -32000, 'Unsupported MCP protocol version', 400);
+      if (msg.method !== 'initialize') {
+        const protocolError = protocolVersionError(request);
+        if (protocolError) return protocolError;
+      }
       if (!Object.hasOwn(msg, 'id')) return new Response(null, { status: 202 });
       const id = msg.id;
       switch (msg.method) {

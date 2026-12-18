@@ -54,9 +54,7 @@ test('only spare bytes can restore the complete single snippet and its returned 
   assert.equal(full.coverage.returned.relevant, 1);
   assert.equal(full.coverage.firstResultTermOverlap, undefined);
   assert.deepEqual(full.truncation, { resultLimit: false, responseBudget: false, excerptPreview: false });
-  const saved = await f.saved(full);
-  assert.deepEqual(saved.coverage, full.coverage);
-  assert.equal(saved.results[0].snippet, text);
+  assert.equal(full.continuation, undefined);
 
   const longer = '文'.repeat(1200);
   const size = Buffer.byteLength(JSON.stringify(await f.search(longer)));
@@ -68,7 +66,11 @@ test('only spare bytes can restore the complete single snippet and its returned 
   assert.deepEqual(tight.attempts, exact.attempts);
   assert.deepEqual(tight.providerOutcomes, exact.providerOutcomes);
   assert.deepEqual(tight.coverage, exact.coverage);
-  assert.deepEqual(await f.saved(tight), await f.saved(exact));
+  assert.equal(exact.continuation, undefined);
+  const saved = await f.saved(tight);
+  assert.equal(saved.results[0].snippet, exact.results[0].snippet);
+  assert.deepEqual(saved.attempts, exact.attempts);
+  assert.deepEqual(saved.coverage, exact.coverage);
 });
 
 test('selecting one result does not make a filtered pool a singleton', async t => {
@@ -91,8 +93,11 @@ test('selecting one result does not make a filtered pool a singleton', async t =
     assert.equal(view.results[0].url, url);
     assert.equal(view.results[0].snippet, count === 1 ? snippet : snippet.slice(0, 799));
     assert.equal(view.truncation.excerptPreview, count === 2);
-    const saved = await callTool(read, { id: view.continuation.id });
-    assert.equal(JSON.parse(saved.structuredContent.text).results[0].snippet, snippet);
+    if (count === 1) assert.equal(view.continuation, undefined);
+    else {
+      const saved = await callTool(read, { id: view.continuation.id });
+      assert.equal(JSON.parse(saved.structuredContent.text).results[0].snippet, snippet);
+    }
   }
 });
 
@@ -131,7 +136,7 @@ test('whitespace alone never expands a preview; keep the complete saved text oth
     const view = await f.search(text);
     assert.equal(view.results[0].snippet, text);
     assert.equal(view.truncation.excerptPreview, false);
-    assert.equal((await f.saved(view)).results[0].snippet, text);
+    assert.equal(view.continuation, undefined);
   }
 });
 
@@ -151,6 +156,35 @@ test('ignore formatting-only tails without stripping content from complete excer
     const view = await f.search(text);
     assert.equal(view.results[0].snippet, restore ? text : shown);
     assert.equal(view.truncation.excerptPreview, !restore);
-    assert.equal((await f.saved(view)).results[0].snippet, text);
+    if (restore) assert.equal(view.continuation, undefined);
+    else assert.equal((await f.saved(view)).results[0].snippet, text);
   }
+});
+
+test('a packed preview keeps its original excerpt and the saved date diagnostics', async t => {
+  const snippet = 'a'.repeat(800) + ' tail text of 80 chars ' + 'b'.repeat(57);
+  t.mock.method(performance, 'now', () => 0);
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    assert.match(String(input), /^https:\/\/mcp\.exa\.ai\//u);
+    return Response.json({ result: { structuredContent: { results: [{
+      url: 'https://blog.python.org/a', title: 'T',
+      publishedDate: '2026-12-15T00:00:00Z', text: snippet,
+    }] } } });
+  });
+  const reply = await callTool(search, {
+    query: 'tail', includeDomains: ['blog.python.org'],
+    since: '2026-12-15', until: '2026-12-15', mode: 'single',
+    limit: 1, providers: ['exa'], timeoutMs: 7500, maxUtf8Bytes: 2340,
+  });
+  assert.equal(reply.isError, undefined, reply.content[0].text);
+  const view = reply.structuredContent;
+  assert.equal(view.truncation.responseBudget, false);
+  assert.equal(view.truncation.excerptPreview, true);
+  assert.equal(view.dateFilter, undefined);
+  assert.equal(view.results[0].snippet, snippet.slice(0, 800));
+  const result = await callTool(read, { id: view.continuation.id });
+  assert.equal(result.isError, undefined, result.content[0].text);
+  const saved = JSON.parse(result.structuredContent.text);
+  assert.equal(saved.dateFilter.since, '2026-12-15');
+  assert.equal(saved.results[0].snippet, snippet);
 });
