@@ -18,6 +18,8 @@ Nue 是一个 MCP 服务器，供 Agent 搜索公开网页、读取链接并核�
 
 > **从旧 Lite 迁移提醒**：旧 Lite 读取长页时会返回顶层已存结果 `continuation`，而 Full 可能只返回 `metadata.sourceContinuation.arguments`（从原网页继续读取）；Fast 预设也不保证旧 Lite 对普通查询的重复缓存命中。已经在用 Full 的用户不受这两项迁移差异影响。
 
+版本号使用北京时间的发布日期（`YYYY.M.D`），如 `2026.12.18`。同日部署用 Git 提交号区分。
+
 ## 从源码启动
 
 需要 Git、Node.js 20 或更高版本、npm 和支持 MCP 的客户端。以下命令使用 POSIX shell。

@@ -18,6 +18,8 @@ For supported public X links, Nue tries FxTwitter first. Set `replies: true` to 
 
 > **Migrating from legacy Lite**: On long pages, legacy Lite returned a top-level saved-output `continuation`, whereas Full may return only `metadata.sourceContinuation.arguments` (to continue reading from the original page). In addition, the Fast preset does not guarantee legacy Lite’s repeat cache hits for ordinary queries. Users already on Full are unaffected by either change.
 
+Release versions use the Beijing release date (`YYYY.M.D`), for example `2026.12.18`. Git commit IDs distinguish deployments made on the same day.
+
 ## Run from source
 
 You need Git, Node.js 20 or later, npm and an MCP client. The commands use a POSIX shell.
