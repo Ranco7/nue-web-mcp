@@ -275,3 +275,48 @@ test('Research SDK retains exact verified offsets at normal budget and does not 
     assert.deepEqual(requests, [endpoint, target]);
   });
 });
+
+test('Direct proves a native section only with an adjacent same-parent heading boundary', async t => {
+  const left = '<section id="spacing"><h3>Spacing</h3><p>Inside 🌙 ' + fact + '</p></section>';
+  const right = '<section id="controls"><h3>Controls</h3>' + body(nextFact) + '</section>';
+  const prior = '<h3>Spacing</h3>' + body(fact);
+  const atEnd = (html, extra) => html.replace('</body>', extra + '</body>');
+  const core = page(prior + left + '\n\t' + right);
+  const encoded = doc + '#sp%61cing';
+  const entityLeft = left.replace('id="spacing"', 'id="sp&#97;cing"');
+  const unrelatedEntity = '<section id="size&#x2D;requirement"><h3>Size</h3><p>Unrelated.</p></section>';
+  const unrelatedNamed = '<section id="size&ndash;requirement"><h3>Range</h3><p>Unrelated.</p></section>';
+  const cases = [
+    ['adjacent native regions', core, doc + '#spacing', true],
+    ['encoded fragment and inert lookalikes', atEnd(core,
+      '<!-- <section id="spacing">Comment</section> -->' +
+      '<template><section id="spacing"><h3>Inert</h3></section></template>'), encoded, true],
+    ['hidden live owner', atEnd(core, '<span hidden id="spacing">Duplicate</span>'), doc + '#spacing', false],
+    ['literal spelling wins', atEnd(core, '<span hidden id="sp%61cing">Literal owner</span>'), encoded, false],
+    ['intervening prose', page(prior + left + '<p>Independent paragraph.</p>' + right), doc + '#spacing', false],
+    ['different parents', page(prior + '<div>' + left + '</div>' + right), doc + '#spacing', false],
+    ['unrelated entity before entity id', page(prior + unrelatedEntity + entityLeft + '\n\t' + right), doc + '#spacing', true],
+    ['unrelated named entity before plain id', page(prior + unrelatedNamed + left + '\n\t' + right), doc + '#spacing', true],
+    ['entity id yields to literal spelling', atEnd(page(prior + entityLeft + '\n\t' + right),
+      '<span hidden id="sp%61cing">Literal owner</span>'), encoded, false],
+  ];
+  for (const [label, html, url, proven] of cases) await t.test(label, async t => {
+    publish(t, html);
+    const row = await query(fact, { url, cap: 1000 });
+    if (!proven) {
+      assert.equal(row.passageScope.kind, 'first_window');
+      assert.equal(row.url, doc);
+      if (row.fragmentStatus === 'unresolved') assert.equal(row.requestedUrl, url);
+      else assert.equal(row.unresolvedFragment, new URL(url).hash);
+      return;
+    }
+    const canonical = source(html, doc);
+    const start = canonical.lastIndexOf('### Spacing'), end = canonical.indexOf('### Controls');
+    const at = canonical.indexOf(fact, start);
+    assert.equal(row.url, url);
+    assert.deepEqual(row.passageScope, { kind: 'fragment', start, end });
+    assert.deepEqual(row.passages.map(p => [p.start, p.end, p.text, p.queryMatch]),
+      [[at, at + fact.length, fact, 'exact']]);
+    assert.deepEqual((await query(nextFact, { url, cap: 1000 })).passages, []);
+  });
+});
