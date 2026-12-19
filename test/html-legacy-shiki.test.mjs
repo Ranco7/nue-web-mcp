@@ -215,3 +215,41 @@ test('the exact-restoration path declines legacy blocks needing global visibilit
   const broken=await f.call('read_pages',{urls:[url],reader:'direct',query:'"before\nafter"'});
   assert.deepEqual(broken.results[0].passages,[]);
 });
+
+test('Node.js dual examples round-trip independently without owning document anchors', async t => {
+  const url = 'https://docs.example.org/node-tabs';
+  const tick = String.fromCharCode(96);
+  const mjs = 'const message = ' + tick + 'before\n\n\n\nafter' + tick +
+    ";\nconst fence = '" + tick.repeat(4) + "';\n\n";
+  const cjs = 'const message = ' + tick + '\n# Example heading\n# Ghost [](' + url +
+    '#ghost)\n' + tick + ';\nbuffer.copy(target);\n\n';
+  const code = (flavor, payload) => '<code class="language-js ' + flavor + '">' +
+    payload.replace(/^const/u, '<span class="hljs-keyword">const</span>') + '</code>';
+  const block = '<pre class="with-40-chars"><input class="js-flavor-toggle" type="checkbox" checked' +
+    ' aria-label="Show modern ES modules syntax">' + code('mjs', mjs) + code('cjs', cjs) +
+    '<button class="copy-button">copy</button></pre>';
+  const markup = '<main><h2 id="topic">Topic 🌙</h2>' + block +
+    '<p>Continued actual topic prose.</p><h2 id="next">Next</h2><p>Neighbor prose.</p></main>';
+  const f = offline(t, { [url]: [markup, 'text/html; charset=utf-8'] });
+  const direct = await f.call('fetch', { url, reader: 'direct' });
+  const expected = tick.repeat(5) + 'mjs\n' + mjs + '\n' + tick.repeat(5) +
+    '\n\n' + tick.repeat(3) + 'cjs\n' + cjs + '\n' + tick.repeat(3);
+  assert.ok(direct.text.includes(expected), 'each fence preserves the exact authored payload in source order');
+  assert.equal(direct.text.match(/\bcopy\b/gu)?.length, 1, 'only authored buffer.copy remains');
+
+  const read = async (id, needle) => (await f.call('read_pages', {
+    urls: [url + '#' + id], reader: 'direct', query: '「' + needle + '」',
+  })).results[0];
+  for (const literal of [mjs, cjs, 'Continued actual topic prose.']) {
+    const row = await read('topic', literal);
+    assert.equal(row.passageScope.kind, 'fragment');
+    assert.equal(row.passages.length, 1);
+    const [hit] = row.passages;
+    assert.equal(hit.queryMatch, 'exact');
+    assert.equal(direct.text.slice(hit.start, hit.end), literal);
+  }
+  assert.deepEqual((await read('topic', 'Neighbor prose.')).passages, []);
+  const ghost = await read('ghost', 'Continued actual topic prose.');
+  assert.equal(ghost.fragmentStatus, 'unresolved');
+  assert.equal(ghost.url, url);
+});
