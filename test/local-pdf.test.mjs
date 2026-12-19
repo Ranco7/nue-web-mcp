@@ -213,3 +213,94 @@ test('the later-page refusal only applies to the local PDF parsing mode', async 
   assert.match(noPdfPages.content[0].text,/^UNSUPPORTED: direct fetch got a PDF/u);
   assert.equal(calls.length,2);
 });
+
+test('local PDF hint gives minimal actionable retry and respects partial, redirect, receipt, and Worker boundaries', async t => {
+  const noExtension = 'https://example.org/file/download?document=rfc9457';
+  const negotiated = 'https://example.org/entry';
+  const signedEntry = 'https://example.org/signed-entry';
+  const signedPdf = 'https://example.org/private.pdf?token=secret-cred';
+  const changedSpec = 'https://example.org/spec';
+  const partialPdf = 'https://example.org/partial.pdf';
+  const binaryPdf = 'https://example.org/opaque.pdf';
+  let specIsPdf = false;
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const bare = String(url).split('#', 1)[0];
+    const accept = new Headers(init?.headers).get('accept') ?? '';
+    calls.push(bare);
+    if (bare === negotiated)
+      return accept.includes('text/markdown')
+        ? new Response(null, { status: 302, headers: { location: uri + '#page=3' } })
+        : new Response('<main><h1>HTML</h1><p>Not the PDF.</p></main>', { headers: { 'content-type': 'text/html' } });
+    if (bare === signedEntry)
+      return accept.includes('text/markdown')
+        ? new Response(null, { status: 302, headers: { location: signedPdf + '#page=3' } })
+        : new Response('<main><h1>HTML</h1><p>Not the PDF.</p></main>', { headers: { 'content-type': 'text/html' } });
+    if (bare === changedSpec)
+      return specIsPdf
+        ? new Response(twoPagePdf(), { headers: { 'content-type': 'application/pdf' } })
+        : new Response('<main><h1>Spec</h1><p>Initial HTML version.</p></main>', { headers: { 'content-type': 'text/html' } });
+    if (bare === partialPdf)
+      return new Response(twoPagePdf().slice(0, 64), {
+        status: 206, headers: { 'content-type': 'application/pdf', 'content-range': 'bytes 0-63/2048' },
+      });
+    if (bare === binaryPdf)
+      return new Response('opaque', { headers: { 'content-type': 'application/octet-stream' } });
+    if (bare === uri || bare === noExtension || bare === signedPdf)
+      return new Response(twoPagePdf(), { headers: { 'content-type': 'application/pdf' } });
+    throw new Error(`unexpected fetch: ${url}`);
+  });
+
+  const barePdf = await callTool(def, { url: noExtension, engine: 'local' }, { readLocalPdf });
+  assert.equal(barePdf.isError, true);
+  assert.equal(barePdf.structuredContent, undefined);
+  assert.match(barePdf.content[0].text, /^UNSUPPORTED: direct fetch got a PDF\. Try local inspection with pdfPages: 1 \(starts at page 1\)\./u);
+  assert.doesNotMatch(barePdf.content[0].text, /hosted reader/iu);
+  assert.equal(calls.length, 1);
+  const retryBare = await callTool(def, { url: noExtension, engine: 'local', pdfPages: 1 }, { readLocalPdf });
+  assert.equal(retryBare.isError, undefined, retryBare.content[0].text);
+  assert.match(retryBare.structuredContent.text, /First page introduction\./u);
+
+  const laterInput = await callTool(def, { url: uri + '#page=2', engine: 'local' }, { readLocalPdf });
+  assert.equal(laterInput.isError, true);
+  assert.match(laterInput.content[0].text, /^UNSUPPORTED: direct fetch got a PDF\. Try a fresh call with only url: "https:\/\/example\.org\/handbook\.pdf", engine: "local", pdfPages: 1 \(starts at page 1; #page=N is not honored\)\./u);
+
+  const negRes = await callTool(def, { url: negotiated, engine: 'local', preferMarkdown: true }, { readLocalPdf });
+  assert.equal(negRes.isError, true);
+  assert.match(negRes.content[0].text, /^UNSUPPORTED: direct fetch got a PDF\. Try a fresh call with only url: "https:\/\/example\.org\/handbook\.pdf", engine: "local", pdfPages: 1 \(starts at page 1; #page=N is not honored\)\./u);
+  assert.doesNotMatch(negRes.content[0].text, /hosted reader/iu);
+  const retryNeg = await callTool(def, { url: uri, engine: 'local', pdfPages: 1 }, { readLocalPdf });
+  assert.equal(retryNeg.isError, undefined, retryNeg.content[0].text);
+  assert.match(retryNeg.structuredContent.text, /First page introduction\./u);
+
+  const signedRes = await callTool(def, { url: signedEntry, engine: 'local', preferMarkdown: true }, { readLocalPdf });
+  assert.equal(signedRes.isError, true);
+  assert.match(signedRes.content[0].text, /^UNSUPPORTED: direct fetch got a PDF after redirect, but the final URL cannot be safely echoed and preferMarkdown cannot be combined with pdfPages \(starts at page 1; #page=N is not honored\)\./u);
+  assert.doesNotMatch(signedRes.content[0].text, /token|secret-cred|private\.pdf/u);
+
+  const captured = await callTool(def, { url: changedSpec, engine: 'local', captureObservation: true }, { readLocalPdf });
+  assert.equal(captured.isError, undefined, captured.content[0].text);
+  const obs = captured.structuredContent;
+  const receiptId = obs?.observationId ?? obs?.receiptId ?? (typeof obs?.observation === 'string' ? obs.observation : obs?.observation?.id ?? obs?.observation?.observationId ?? obs?.observation?.receiptId);
+  assert.ok(receiptId);
+  specIsPdf = true;
+  const changedRes = await callTool(def, { url: changedSpec, engine: 'local', previousObservationId: receiptId, changes: true }, { readLocalPdf });
+  assert.equal(changedRes.isError, true);
+  assert.match(changedRes.content[0].text, /^UNSUPPORTED: direct fetch got a PDF\. Try a fresh call with only url: "https:\/\/example\.org\/spec", engine: "local", pdfPages: 1 \(starts at page 1\)\./u);
+  const retryChanged = await callTool(def, { url: changedSpec, engine: 'local', pdfPages: 1 }, { readLocalPdf });
+  assert.equal(retryChanged.isError, undefined, retryChanged.content[0].text);
+  assert.match(retryChanged.structuredContent.text, /First page introduction\./u);
+
+  const partialRes = await callTool(def, { url: partialPdf, engine: 'local' }, { readLocalPdf });
+  assert.equal(partialRes.isError, true);
+  assert.match(partialRes.content[0].text, /^UNSUPPORTED: direct fetch got a PDF, but received .+ instead of a complete PDF response/u);
+  assert.doesNotMatch(partialRes.content[0].text, /pdfPages|hosted reader/iu);
+
+  const workerRes = await callTool(def, { url: uri, engine: 'local' }, {});
+  assert.equal(workerRes.isError, true);
+  assert.match(workerRes.content[0].text, /^UNSUPPORTED: direct fetch got a PDF; a hosted reader is needed/u);
+  assert.doesNotMatch(workerRes.content[0].text, /pdfPages/u);
+  const binRes = await callTool(def, { url: binaryPdf, engine: 'local' }, { readLocalPdf });
+  assert.equal(binRes.isError, true);
+  assert.match(binRes.content[0].text, /^BINARY: /u);
+});
