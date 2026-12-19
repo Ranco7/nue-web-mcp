@@ -322,3 +322,45 @@ test('Read Pages keeps Texinfo option anchors inside their proven section and re
     }
   });
 });
+
+test('Read Pages ends a Texinfo section at the first paired anchor only after raw proof', async t => {
+  const left = 'Format-Options';
+  const compatibility = 'Format-stream-specifiers';
+  const namedNext = compatibility + '-1';
+  const heading = (tag, id, label) => '<' + tag + '>' + label + '<span class="pull-right">' +
+    '<a href="#' + id + '" aria-hidden="true">#</a></span></' + tag + '>';
+  const marker = id => '<a name="' + id + '"></a>';
+  const evidence = 'Packet buffering has a time limit.';
+  const neighbor = 'Neighbor-only stream selection.';
+  const page = (gap = '', suffix = '') => '<main>' + marker(left) + '\n' +
+    heading('h2', left, 'Format Options') + '<dl class="table"><dt><samp class="samp">muxing</samp></dt>' +
+    '<dd><p>' + evidence + '</p><p><code class="command">ffmpeg</code></p></dd></dl>' +
+    '<a class="anchor" id="' + compatibility + '"></a>' + gap + marker(namedNext) + '\n' +
+    heading('h3', namedNext, 'Format stream specifiers') + '<p>' + neighbor + '</p>' + suffix + '</main>';
+  const canonical = sourceText(page(), doc);
+
+  for (const [kind, html] of [
+    ['authored pair', page()],
+    ['hidden heading between the anchors', page('<h3 hidden>Independent heading</h3>')],
+    ['comment between the anchors', page('<!-- independent position -->')],
+    ['hidden duplicate compatibility owner', page('', '<div hidden id="' + compatibility + '">Duplicate</div>')],
+  ]) await t.test(kind, async t => {
+    assert.equal(sourceText(html, doc), canonical);
+    publisher(t, html);
+    const call = await surface(t, 'worker');
+    const find = async text => (await call('read_pages', {
+      urls: [doc + '#' + left], query: '"' + text + '"', reader: 'direct', ...limits,
+    })).results[0];
+    const row = await find(evidence);
+    const accepted = kind === 'authored pair';
+    const end = accepted ? canonical.indexOf('[](' + doc + '#' + compatibility + ')')
+      : canonical.indexOf('## Format Options');
+    assert.deepEqual(row.passageScope, { kind: 'fragment', start: 0, end });
+    if (!accepted) return assert.deepEqual(row.passages, []);
+
+    const [hit] = row.passages;
+    assert.equal(hit.queryMatch, 'exact');
+    assert.equal(canonical.slice(hit.start, hit.end), evidence);
+    assert.deepEqual((await find(neighbor)).passages, []);
+  });
+});
