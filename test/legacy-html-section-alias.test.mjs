@@ -278,3 +278,47 @@ test('a shared document retains separate legacy proofs, including owners outside
     assert.deepEqual(calls, [urls[0], ...urls]);
   });
 });
+
+test('Read Pages keeps Texinfo option anchors inside their proven section and respects the window', async t => {
+  const id = 'Advanced-options';
+  const target = doc + '#' + id;
+  const marker = (name, label) => '<a name="' + name + '"></a><h3 class="section">' + label +
+    '<span class="pull-right"><a href="#' + name + '" aria-hidden="true">#</a></span></h3>';
+  const body = '<dl class="table"><dt><samp class="option">An option</samp></dt>' +
+    '<dd><p>An exact option explanation.</p><a class="anchor" id="inline-option"></a></dd></dl>';
+  const next = marker('Preset-files', 'Preset files') + '<p>Neighbor-only sentence.</p>';
+  const page = extra => '<main>' + marker(id, 'Advanced options') + body + extra + next + '</main>';
+
+  for (const [kind, extra] of [
+    ['short', ''],
+    ['capped', '<p>' + 'Padding text. '.repeat(1300) + '</p><p>Late in the same section.</p>'],
+    ['interrupted', '<div class="example"><h3 hidden>Independent heading</h3></div>'],
+  ]) await t.test(kind, async t => {
+    const html = page(extra);
+    publisher(t, html);
+    const call = await surface(t, 'worker');
+    const find = async text => (await call('read_pages', {
+      urls: [target], query: '"' + text + '"', reader: 'direct', ...limits,
+    })).results[0];
+    const headingText = sourceText(html, doc);
+    const row = await find('An exact option explanation.');
+    const boundary = headingText.indexOf('[](' + doc + '#Preset-files)');
+    const end = kind === 'interrupted' ? headingText.indexOf('### Advanced options')
+      : Math.min(boundary, 16000);
+    assert.deepEqual(row.passageScope, { kind: 'fragment', start: 0, end });
+    if (kind === 'interrupted') {
+      assert.deepEqual(row.passages, []);
+      return;
+    }
+
+    const [hit] = row.passages;
+    assert.equal(hit.queryMatch, 'exact');
+    assert.equal(headingText.slice(hit.start, hit.end), 'An exact option explanation.');
+    assert.deepEqual((await find('Neighbor-only sentence.')).passages, []);
+    if (kind === 'capped') {
+      assert.ok(boundary > 16000);
+      assert.equal(row.truncated, true);
+      assert.deepEqual((await find('Late in the same section.')).passages, []);
+    }
+  });
+});
