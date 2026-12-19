@@ -320,3 +320,105 @@ test('Direct proves a native section only with an adjacent same-parent heading b
     assert.deepEqual((await query(nextFact, { url, cap: 1000 })).passages, []);
   });
 });
+
+test('a cross-reference in a distinct later heading does not own an earlier prose dfn', async t => {
+  const term = 'An independently verified prose definition belongs here.';
+  const rule = 'An unrelated style cascade belongs to this heading.';
+  const reference = '<h2 id="style-rules">Styling <a href="#real-part">the defined object</a></h2>';
+  const html = page('<h2 id="objects">Objects</h2><p>A <dfn class="term" id="real-part">defined object</dfn>. ' +
+    term + '</p>' + reference + body(rule) + next);
+  const calls = publish(t, html);
+  const fetch = getTools().find(t => t.name === 'nue_mcp_fetch');
+  const canonical = source(html);
+  for (const url of [target, doc + '#re%61l-part']) {
+    const r = await callTool(fetch, fetch.input.parse({ url, reader: 'direct', maxChars: 1000, maxUtf8Bytes: 2500 }),
+      { fetch: { publicOnly: true } });
+    assert.equal(r.isError, undefined, r.content[0]?.text);
+    assert.equal(r.structuredContent.url, doc);
+    assert.equal(r.structuredContent.metadata.fragmentStatus, 'unresolved');
+    assert.equal(r.structuredContent.metadata.fragmentStart, undefined);
+    const definition = await query(term, { url });
+    assert.equal(definition.url, doc);
+    assert.equal(definition.requestedUrl, url);
+    assert.equal(definition.fragmentStatus, 'unresolved');
+    assert.equal(definition.passageScope.kind, 'first_window');
+    const at = canonical.indexOf(term);
+    assert.deepEqual(definition.passages.map(x => [x.start, x.end, x.text]), [[at, at + term.length, term]]);
+    const outOfScope = await query(rule, { url });
+    assert.equal(outOfScope.url, doc);
+    assert.equal(outOfScope.fragmentStatus, 'unresolved');
+    assert.equal(outOfScope.passages[0].text, rule);
+  }
+  const neighboring = await query(rule, { url: doc + '#style-rules' });
+  assert.equal(neighboring.url, doc + '#style-rules');
+  assert.equal(neighboring.passageScope.kind, 'fragment');
+  assert.deepEqual(neighboring.passages.map(x => x.text), [rule]);
+  assert.equal(calls.length, 7);
+});
+
+test('decoded owners and inert copies do not obscure an earlier live dfn', async t => {
+  const term = 'A prose definition is shared with neither heading.';
+  const dfn = '<dfn id="real-part">The term</dfn>';
+  const heading = '<h2 id="different">Styling <a href="#real-part">the term</a></h2>';
+  const above = '<p>' + dfn + ' ' + term + '</p>';
+  for (const [label, example] of [
+    ['entity-spelled definition ID', above.replace('id="real-part"', 'id="real-p&#97;rt"') + heading],
+    ['inert duplicate after the heading', above + heading + '<template>' + dfn + '</template>'],
+    ['unrelated entity-spelled suffix ID', above + heading + '<p id="sidebar&#45;appendix">An appendix.</p>'],
+  ]) await t.test(label, async t => {
+    const html = page(example + body(fact) + next);
+    const calls = publish(t, html);
+    const [defined, citedHeading] = [await query(term), await query(fact, { url: doc + '#different' })];
+    assert.equal(defined.url, doc);
+    assert.equal(defined.fragmentStatus, 'unresolved');
+    assert.equal(defined.passageScope.kind, 'first_window');
+    assert.deepEqual(defined.passages.map(x => x.text), [term]);
+    assert.equal(citedHeading.url, doc + '#different');
+    assert.equal(citedHeading.passageScope.kind, 'fragment');
+    assert.deepEqual(citedHeading.passages.map(x => x.text), [fact]);
+    assert.deepEqual(calls, [target, doc + '#different']);
+  });
+});
+
+test('a second marker is not enough to disqualify a heading permalink', async t => {
+  const inline = (tag) => '<h2 id="different"><' + tag + ' id="real-part">The term</' + tag +
+    '><a href="#real-part">§</a></h2>';
+  const ref = '<h2 id="different">The <a href="#real-part">term</a></h2>';
+  const earlier = '<p><dfn id="real-part">The term</dfn> starts here.</p>';
+  for (const [label, example, url = target] of [
+    ['an inline span owns the link', inline('span')],
+    ['an inline dfn owns the link', inline('dfn')],
+    ['legacy link without an HTML owner', ref],
+    ['a template dfn does not prove an owner', '<template>' + earlier + '</template>' + ref],
+    ['an inert dfn does not prove a reference', earlier.replace('<p>', '<p inert>') + ref],
+    ['two live nodes make ownership ambiguous', earlier + '<i id="real-part">Other owner</i>' + ref],
+    ['a late entity-spelled owner is not ruled out', earlier + ref + '<i id="re&#97;l-part">Other owner</i>'],
+    ['a literal owner can compete with a decoded spelling',
+      earlier + '<i id="re%61l-part">A separate anchor</i>' + ref, doc + '#re%61l-part'],
+    ['a dfn after the heading does not prove a preceding definition', ref + earlier],
+  ]) await t.test(label, async t => {
+    const html = page(example + body(fact) + next);
+    publish(t, html);
+    const row = await query(fact, { url });
+    assert.equal(row.url, url);
+    assert.equal(row.passageScope.kind, 'fragment');
+    assert.deepEqual(row.passages.map(x => x.text), [fact]);
+  });
+});
+
+test('a shared definition witness does not rebind a competing percent-spelled owner', async t => {
+  const terms = ['real-part', 'another-term', 'third-term'];
+  const heading = '<h2 id="different">Styling ' +
+    terms.map(id => '<a href="#' + id + '">' + id + '</a>').join(' and ') + '</h2>';
+  const html = page(body(terms.map(id => '<dfn id="' + id + '">' + id + '</dfn>').join(', ') + ' are terms.') +
+    heading + body(fact) + next + '<p id="re%61l-part">Another owner.</p>');
+  const encoded = doc + '#re%61l-part', native = doc + '#different';
+  const calls = publish(t, html);
+  const urls = [...terms.map(id => doc + '#' + id), native, encoded];
+  const r = await callTool(def, def.input.parse({ urls, reader: 'direct',
+    query: '"' + fact + '"', maxUtf8Bytes: 8500 }), { fetch: { publicOnly: true } });
+  assert.equal(r.isError, undefined, r.content[0]?.text);
+  assert.deepEqual(r.structuredContent.results.map(row => [row.url, row.passageScope.kind]),
+    [...terms.map(() => [doc, 'first_window']), [native, 'fragment'], [encoded, 'fragment']]);
+  assert.deepEqual(calls, [target]);
+});
