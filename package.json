@@ -2,6 +2,23 @@
   "name": "nue-web-mcp",
   "version": "2026.12.18",
   "description": "Web reading and search for AI agents over MCP.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ranco7/nue-web-mcp.git"
+  },
+  "homepage": "https://github.com/Ranco7/nue-web-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/Ranco7/nue-web-mcp/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "web-search",
+    "web-fetch",
+    "ai-agents",
+    "streamable-http",
+    "stdio"
+  ],
   "type": "module",
   "main": "lib/server.mjs",
   "bin": {
@@ -25,10 +42,11 @@
     "LICENSES.release-heading.txt",
     "README.en.md",
     "docs/web-mcp-comparison.md",
+    "docs/web-core-acceptance.md",
     "docs/web-mcp-registry-inventory.tsv"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20.3.0"
   },
   "scripts": {
     "start": "node bin/http.mjs",
