@@ -162,7 +162,7 @@ test('queried 206 obeys the ordinary observation cap and never splits a UTF-16 p
   assert.deepEqual(calls,[a,a,a]);
 });
 
-test('Read Pages 206 image rows and the distinct Fetch image contract stay unchanged',async t=>{
+test('Read Pages keeps 206 image metadata without allowing Fetch to attach the fragment',async t=>{
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO57fN0AAAAASUVORK5CYII=','base64');
   const calls=publisher(t,()=>new Response(png.subarray(0,42),{status:206,headers:{
     'content-type':'image/png','content-range':'bytes 0-41/'+png.length,
@@ -171,9 +171,9 @@ test('Read Pages 206 image rows and the distinct Fetch image contract stay uncha
   assert.equal(row.mimeType,'image/png');assert.equal(row.contentKind,'image');
   for(const key of ['partialSource','observedChars','passages','text','sourceContinuation']) assert.ok(!Object.hasOwn(row,key),key);
   const f=await tool('fetch',{url:a,reader:'direct',...cap(1000)});
-  assert.equal(f.isError,undefined);assert.deepEqual(f.content.map(x=>x.type),['image','text']);
-  assert.equal(f.structuredContent.metadata.mimeType,'image/png');
-  assert.match(f.structuredContent.metadata.partialSource,/HTTP 206/u);
+  assert.equal(f.isError,true);assert.deepEqual(f.content.map(x=>x.type),['text']);
+  assert.equal(f.structuredContent,undefined);
+  assert.match(f.content[0].text,/^PARTIAL_RESPONSE:.*HTTP 206/u);
   assert.deepEqual(calls,[a,a]);
 });
 

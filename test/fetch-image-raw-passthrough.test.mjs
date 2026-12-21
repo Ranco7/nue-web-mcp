@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 
 import { startHttpServer } from '../lib/http.mjs';
+import { callTool, getTools } from '../lib/tools.mjs';
 
 async function fetchDirectImage(url, response) {
   const localFetch = globalThis.fetch;
@@ -190,4 +191,78 @@ test('Direct image base64 matches across native and portable encoders', async ()
     globalThis.Buffer = savedBuffer;
     globalThis.fetch = savedFetch;
   }
+});
+
+const fetchTool = getTools('full').find(tool => tool.name === 'nue_mcp_fetch');
+const fetchImage = (url, reader) => callTool(fetchTool, { url, reader, maxUtf8Bytes: 1000 }, {
+  fetch: { publicOnly: true },
+});
+
+test('Fetch never attaches an image from HTTP 206 or an unexpected final Content-Range', async t => {
+  const url = 'https://fixture.example.org/small.png';
+  const png = makeFlatPng(1, 1);
+  const range = 'bytes 0-41/' + png.length;
+  let status, contentRange;
+  const calls = t.mock.method(globalThis, 'fetch', async input => {
+    assert.equal(String(input), url);
+    return new Response(png.subarray(0, 42), {
+      status, headers: {
+        'content-type': 'image/png',
+        ...(contentRange !== undefined && { 'content-range': contentRange }),
+      },
+    });
+  });
+
+  for ([status, contentRange] of [[206, range], [206, undefined], [200, range]]) {
+    for (const reader of ['direct', 'auto']) {
+      const result = await fetchImage(url, reader);
+      assert.equal(result.isError, true);
+      assert.deepEqual(result.content.map(block => block.type), ['text']);
+      assert.equal(result.structuredContent, undefined);
+      assert.match(result.content[0].text, status === 206
+        ? /^PARTIAL_RESPONSE:.*HTTP 206.*complete image/u
+        : /^PARTIAL_RESPONSE:.*HTTP 200 with Content-Range.*complete image/u);
+    }
+  }
+  assert.equal(calls.mock.callCount(), 6);
+});
+
+function makeSizedPng(size) {
+  const png = makeFlatPng(1, 1);
+  // Pad with an ordinary PNG comment, retaining the actual image and all CRCs.
+  const comment = Buffer.alloc(size - png.length - 12, 0x61);
+  comment.write('Comment\0', 'ascii');
+  return Buffer.concat([png.subarray(0, -12), pngChunk('tEXt', comment), png.subarray(-12)]);
+}
+
+test('Fetch keeps the inclusive image limit and reports an oversize body without calling it a JS shell', async t => {
+  const url = 'https://size-fixture.example.org/photo.png';
+  const exa = 'https://mcp.exa.ai/mcp';
+  const indexed = 'An indexed publisher description for the image landing page. '.repeat(7).trim();
+  const seen = [];
+  const limit = 10 * 1024 * 1024;
+  let image = makeSizedPng(limit);
+  t.mock.method(globalThis, 'fetch', async input => {
+    const href = String(input);
+    seen.push(href);
+    if (href === url) return new Response(image, { headers: { 'content-type': 'image/png' } });
+    assert.equal(href, exa);
+    return Response.json({ result: { content: [{ type: 'text', text: indexed }] } });
+  });
+
+  assert.equal(image.length, limit);
+  assertRawPngPassthrough(await fetchImage(url, 'direct'), image);
+  image = makeSizedPng(limit + 1);
+  const tooLarge = await fetchImage(url, 'direct');
+  assert.equal(tooLarge.isError, true);
+  assert.deepEqual(tooLarge.content.map(block => block.type), ['text']);
+  assert.match(tooLarge.content[0].text, /image.*10485760.*inline limit/iu);
+  assert.doesNotMatch(tooLarge.content[0].text, /JavaScript shell/u);
+
+  const auto = await fetchImage(url, 'auto');
+  assert.equal(auto.isError, undefined);
+  assert.equal(auto.structuredContent.text, indexed);
+  assert.equal(auto.structuredContent.metadata.attempts[0].code, 'TOO_LARGE');
+  assert.deepEqual(auto.content.map(block => block.type), ['text']);
+  assert.deepEqual(seen, [url, url, url, exa]);
 });
