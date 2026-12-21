@@ -184,10 +184,12 @@ test('real MCP tools/list & tools/call outputSchema validates citation_match acr
     };
   `);
 
+  const childEnv = { ...process.env, MOCK_FETCH_LOG: logFile };
+  delete childEnv.NUE_PRESET;
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['--import', preloadFile, STDIO_ENTRY],
-    env: { ...process.env, MOCK_FETCH_LOG: logFile },
+    env: childEnv,
     stderr: 'pipe',
   });
   const client = new Client({ name: 'citation-hardening', version: '1.0.0' });

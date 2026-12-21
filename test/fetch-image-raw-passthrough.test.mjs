@@ -7,7 +7,7 @@ import { callTool, getTools } from '../lib/tools.mjs';
 
 async function fetchDirectImage(url, response) {
   const localFetch = globalThis.fetch;
-  const {server, url: endpoint} = await startHttpServer({host:'127.0.0.1',port:0,toolset:'full'});
+  const {server, url: endpoint} = await startHttpServer({host:'127.0.0.1',port:0,toolset:'full',authToken:''});
   globalThis.fetch = async (input, init) => {
     const href = String(input?.url ?? input);
     if (href.startsWith(endpoint)) return localFetch(input, init);

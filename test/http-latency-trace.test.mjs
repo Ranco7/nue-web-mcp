@@ -49,11 +49,12 @@ test('HTTP 406/400 SDK rejections report rpcStatus=http_error without altering r
   });
 
   const traces = [];
-  const off = await startHttpServer({ host: '127.0.0.1', port: 0, toolset: 'full' });
+  const off = await startHttpServer({ host: '127.0.0.1', port: 0, toolset: 'full', authToken: '' });
   const on = await startHttpServer({
     host: '127.0.0.1',
     port: 0,
     toolset: 'full',
+    authToken: '',
     onTrace: (record) => traces.push(record),
   });
   t.after(() => Promise.all([closeServer(off.server), closeServer(on.server)]));
@@ -127,12 +128,14 @@ test('JSON-RPC batch keeps HTTP 200 + both IDs and emits one isolated request-le
     host: '127.0.0.1',
     port: 0,
     toolset: 'full',
+    authToken: '',
     fetch: { publicOnly: false },
   });
   const on = await startHttpServer({
     host: '127.0.0.1',
     port: 0,
     toolset: 'full',
+    authToken: '',
     fetch: { publicOnly: false },
     onTrace: (record) => traces.push(record),
   });
