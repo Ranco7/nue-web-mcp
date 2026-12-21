@@ -9,7 +9,7 @@ Nue 是一个 MCP 服务器，供 Agent 搜索公开网页、读取链接并核�
 | Agent 要做什么 | 工具 | 用法 |
 | --- | --- | --- |
 | 找来源 | `nue_mcp_search` | 传入 `query`，返回按相关性排序的链接和摘录。 |
-| 读网页、帖子或图片 | `nue_mcp_fetch` | 传入 `url` 或结果 `id`。直链图片配合 `reader: "direct"` 在 10 MiB 内原样返回图片块。 |
+| 读网页、帖子或图片 | `nue_mcp_fetch` | 传入 `url` 或结果 `id`。直链图片用 `reader: "direct"`，完整且不超过 10 MiB 时原样返回原始字节，不缩放、不生成描述。 |
 | 取回被截短的结果 | `nue_mcp_read_saved_output` | 传入 `continuation` 中的 `id` 和 `offset`（如有），无需再次访问原网页。 |
 
 > **升级后请刷新客户端的工具列表**，以使用当前输出定义。已经在用 Full 模式的客户端也需要刷新。
@@ -186,8 +186,8 @@ await client.close();
 ### 原图直传（`reader: "direct"`）
 
 - 搜索工具不返回图片。读取图片须向 `nue_mcp_fetch` 传入直链图片 URL（源站返回 `Content-Type: image/*`）并设 `reader: "direct"`。
-- 单张内联图片上限为 **10 MiB**。未超限时原样附带 MCP 图片块，不缩放，不生成描述。
-- 部分 MCP 宿主不会把图片块传给模型，只有在模型实际看到画面时才可描述内容。超过 10 MiB 的图片无法内联并会触发读取失败；若源站返回 HTTP 206 或带 `Content-Range` 的分段响应，请检查 `metadata.partialSource`，不要视为完整原图。
+- 单张内联上限为 **10 MiB**。完整且未超限的直链响应原样附带原始字节的 MCP 图片块，不缩放、不生成描述；超过 10 MiB 无法内联，Direct 会返回大小限制的文字错误（顶层错误码可能为 `ALL_EXTRACTORS_FAILED`）。
+- 源站返回 HTTP 206 或带 `Content-Range` 的部分响应时，Direct 不附带图片块，直接返回文字错误。部分 MCP 客户端会丢弃图片块，只有实际看到画面时才描述图片。
 
 ### 继续读取
 

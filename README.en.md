@@ -9,7 +9,7 @@ This package is not published on the public npm registry yet; run it from a GitH
 | Task | Tool | How to use it |
 | --- | --- | --- |
 | Find sources | `nue_mcp_search` | Pass a `query` to get ranked links and excerpts. |
-| Read a page, post, or image | `nue_mcp_fetch` | Pass a `url` or result `id`. For a direct image URL within 10 MiB, use `reader: "direct"` to receive the raw image block. |
+| Read a page, post, or image | `nue_mcp_fetch` | Pass a `url` or result `id`. For a direct image URL, use `reader: "direct"`; a complete response within 10 MiB returns the raw bytes without resizing or generating a description. |
 | Recover a clipped result | `nue_mcp_read_saved_output` | Pass `id` and optional `offset` from `continuation` to read saved output without revisiting the site. |
 
 > **Refresh your client’s tool list after upgrading**, including clients already on Full, to use the current output schema.
@@ -186,8 +186,8 @@ When to switch tools: use `nue_mcp_search_with_controls` for domain filters (`in
 ### Raw image passthrough (`reader: "direct"`)
 
 - Search tools never return images. To fetch an image, pass a direct `image/*` URL to `nue_mcp_fetch` with `reader: "direct"`.
-- The inline image block limit is **10 MiB**. Within this limit, Nue attaches the raw image bytes as an MCP image block without resizing or generating a text description.
-- Some MCP hosts do not pass image blocks to the model; only describe an image if it is actually visible. Images above 10 MiB cannot be inlined and fail the fetch. If an origin returns an incomplete HTTP 206 or `Content-Range` response, inspect `metadata.partialSource` and do not treat it as a complete image.
+- The inline limit is **10 MiB**. A complete direct response within this limit attaches the raw bytes as an MCP image block without resizing or generating a description; larger responses cannot be inlined and fail in Direct with a size-limit text error (which may surface at the top level as `ALL_EXTRACTORS_FAILED`).
+- If the origin returns a partial HTTP 206 or `Content-Range` response, Direct attaches no image block and returns a text error. Some MCP clients drop image blocks; describe an image only when you actually see it.
 
 ### Continue reading
 
