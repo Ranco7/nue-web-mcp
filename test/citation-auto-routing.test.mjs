@@ -55,17 +55,20 @@ test('a Crossref field lookup can cite an unsigned work without inventing author
   const work = { DOI: id, title: ['Computer Vision – ECCV 2020'], editor: [{ family: 'Vedaldi' }],
     'container-title': ['Lecture Notes in Computer Science'], published: { 'date-parts': [[2020]] } };
   await withMockFetch(() => Response.json({ message: work }), async (seen) => {
-    for (const query of [id + ' title', 'What is the publication date of https://doi.org/' + id + '?',
-      id + ' publication year', '请问 ' + id + ' 的题名是什么？']) {
+    const fields = [id + ' title', 'What is the publication date of https://doi.org/' + id + '?',
+      id + ' publication year', '请问 ' + id + ' 的题名是什么？', 'the title for ' + id,
+      'le titre de ' + id, 'el título de ' + id, id + ' のタイトル'];
+    for (const query of fields) {
       const [row] = await searchCitation(undefined, query, 1);
       assert.deepEqual(row, { url: 'https://doi.org/' + id, title: work.title[0],
         snippet: [work.title[0], work['container-title'][0], '2020', id].join(' · ') });
     }
-    assert.deepEqual(seen, Array(4).fill('https://api.crossref.org/works/' + encodeURIComponent(id)));
+    assert.deepEqual(seen, fields.map(() => 'https://api.crossref.org/works/' + encodeURIComponent(id)));
     work.author = [];
     assert.equal((await searchCitation(undefined, id + ' title', 1))[0].title, work.title[0]);
     for (const q of [id, id + ' 题名和作者', 'who wrote ' + id, id + ' citation', id + ' metadata',
-      id + ' title and year', id + ' title and', id + ' who title']) {
+      id + ' title and year', id + ' title and', id + ' who title',
+      'le titre et auteur de ' + id, 'el título y autor de ' + id, id + ' のタイトルと著者']) {
       await assert.rejects(() => searchCitation(undefined, q, 1), { code: 'INVALID_RESPONSE' }, q);
     }
     const before = seen.length;
