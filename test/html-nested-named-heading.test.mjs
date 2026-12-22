@@ -422,3 +422,47 @@ test('a shared definition witness does not rebind a competing percent-spelled ow
     [...terms.map(() => [doc, 'first_window']), [native, 'fragment'], [encoded, 'fragment']]);
   assert.deepEqual(calls, [target]);
 });
+
+const memberEntry = (id, name, signature, description) => `<a name="${id}"><!--   --></a>
+<ul class="blockList"><li class="blockList"><h4>${name}</h4><pre>${signature}</pre>
+<div class="block">${description}</div></li></ul>`;
+const nanoValue = 'The nanoseconds part is an adjustment to the length in seconds.';
+const getterError = 'NoSuchElementException if there is no value present.';
+const members = memberEntry('getNano--', 'getNano', 'public&nbsp;int&nbsp;getNano()', nanoValue) +
+  memberEntry('get--', 'get', 'public&nbsp;<a href="./Optional.html">T</a>&nbsp;get()', getterError) +
+  memberEntry('withSeconds-long-', 'withSeconds', 'public Duration withSeconds(long seconds)', 'Keeps the nanos.');
+
+test('Read Pages retains the complete legacy Java member without taking the next member’s evidence', async t => {
+  const html = page(members), calls = publish(t, html), canonical = source(html);
+  for (const [id, nextId, inside, outside] of [
+    ['getNano--', 'get--', nanoValue, getterError],
+    ['get--', 'withSeconds-long-', getterError, nanoValue],
+  ]) {
+    const url = doc + '#' + id, anchorAt = name => canonical.indexOf('[](' + doc + '#' + name + ')');
+    const expected = { kind: 'fragment', start: anchorAt(id), end: anchorAt(nextId) };
+    const located = await query(inside, { url, cap: 3000 }), [hit] = located.passages;
+    assert.deepEqual(located.passageScope, expected);
+    assert.equal(canonical.slice(hit.start, hit.end), inside);
+    assert.deepEqual((await query(outside, { url, cap: 3000 })).passages, []);
+  }
+  assert.equal(calls.length, 4);
+});
+
+test('an ambiguous or unclosed member keeps the pre-existing, narrow range', async t => {
+  const url = doc + '#getNano--';
+  for (const [reason, content] of [
+    ['duplicate owner', members + '<i id="getNano--"></i>'],
+    ['duplicate following anchor', members + '<a name="get--"></a>'],
+    ['same-name overload', members.replace('getNano()</pre>', 'getNano(int precision)</pre>')],
+    ['unowned interlude', members.replace('<a name="get--">', '<p>Interlude.</p><a name="get--">')],
+    ['second list member', members.replace('</li></ul>', '</li><li>Another member.</li></ul>')],
+    ['implicit item closing', members.replace('</li></ul>', '</ul>')],
+  ]) await t.test(reason, async t => {
+    const html = page(content);
+    const calls = publish(t, html);
+    const found = await query(nanoValue, { url, cap: 3000 });
+    assert.deepEqual(found.passageScope, scope(evidenceRegion(source(html, url), url)));
+    assert.deepEqual(found.passages, []);
+    assert.deepEqual(calls, [url]);
+  });
+});
