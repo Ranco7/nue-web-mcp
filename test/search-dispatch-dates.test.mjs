@@ -191,11 +191,12 @@ test('a real Retry-After exclusion takes precedence over the max-provider cap', 
 test('a UTC publication window excludes imprecise dates without changing the reported text', async t => {
   const admitted = ['2026-12-07', '2026-12-07T00:30:00Z', '2026-12-06T24:00:00.000Z',
     '2026-12-06 23:30:00 -0200', 'Mon, 07 Dec 2026 00:30:00 GMT',
-    '2026-12-07 01:30:00 UTC', 'Mon, 07 Dec 2026 01:30:00 +0100'];
-  const outside = ['2026-12-07T00:30:00+08:00', '2026-12-07T24:00Z'];
+    '2026-12-07 01:30:00 UTC', 'Mon, 07 Dec 2026 01:30:00 +0100',
+    'Mon, 7 Dec 2026 00:30:00 GMT', '07 Dec 2026 00:30:00 +0000'];
+  const outside = ['2026-12-07T00:30:00+08:00', '2026-12-07T24:00Z', 'Mon, 07 Dec 2026 00:30 +0100'];
   const unknown = ['2026-12', '2026-12-07T00:30:00', '2019-04-28 06:01:07',
     '2015-04-30T07:19:58', '2026-02-30T01:00Z', '2026-12-06T24:00:00.001Z',
-    'Tue, 07 Dec 2026 00:30:00 GMT'];
+    'Tue, 07 Dec 2026 00:30:00 GMT', '31 Apr 2026 00:30 +0000'];
   const dates = [...admitted, ...outside, ...unknown];
   intercept(t, () => dates.map((value, i) => source(String(i), value)));
   const options = { mode: 'single', providers: ['exa'], limit: dates.length };
@@ -216,6 +217,9 @@ test('zoned publication clocks yield their UTC day across Gregorian and year bou
         assert.equal(publicationWindowDay(date + 'T' + clock + zone),
           Math.floor((start + ms - minutes * 60_000) / 86_400_000));
   }
-  for (const date of ['1900-02-29', '2026-04-31T24:00Z', '2026-12-07T24:00:01Z', '2026-12-07T00:30+24:00'])
+  assert.equal(publicationWindowDay('Mon, 07 Dec 2026 00:30 +0100'), Date.parse('2026-12-06T00:00Z') / 86_400_000);
+  assert.equal(publicationWindowDay('Tue, 1 Jul 2003 10:52:37 +0200'), Date.parse('2003-07-01T00:00Z') / 86_400_000);
+  for (const date of ['1900-02-29', '2026-04-31T24:00Z', '2026-12-07T24:00:01Z', '2026-12-07T00:30+24:00',
+    'Tue, 7 Dec 2026 00:30 GMT', '7 Dec 2026 00:30', '7 Xxx 2026 00:30 GMT', '7 Dec 2026 24:00 +0000'])
     assert.equal(publicationWindowDay(date), undefined);
 });
