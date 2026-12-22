@@ -67,6 +67,67 @@ test('Atom mapping resolves xml:base and exposes the distinct published and upda
   assert.equal(fetch.mock.callCount(), 1);
 });
 
+const rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+const rss1 = 'http://purl.org/rss/1.0/';
+const channel = members => `<r:channel><r:items><x:Seq>${members}</x:Seq></r:items></r:channel>`;
+const rssGraph = inner => `<x:RDF xmlns:x="${rdf}" xmlns:r="${rss1}" xmlns:other="urn:other">${inner}</x:RDF>`;
+
+test('RSS 1.0 maps sequence members to the publisher links, not declaration order or RDF identifiers', async t => {
+  const articles = `<r:item x:about="urn:article:first"><r:title>First</r:title><r:link>/one</r:link></r:item>
+    <r:item x:about="/subjects/second"><other:title>Noise</other:title><r:title>Second</r:title>
+      <r:link xml:base="/stories/">two</r:link><r:description>Publisher note</r:description>
+      <other:date>2026-12-07</other:date><r:pubDate>not an RSS 1.0 field</r:pubDate></r:item>
+    <r:item x:about="urn:orphan"><r:link>/orphan</r:link></r:item>
+    <r:item x:about="urn:foreign"><r:link>https://other.example/out</r:link></r:item>
+    <r:item x:about="urn:ambiguous"><r:link>/duplicate-a</r:link></r:item>
+    <r:item x:about="urn:ambiguous"><r:link>/duplicate-b</r:link></r:item>`;
+  const members = channel(`<x:li xml:base="/subjects/" x:resource="second"/><x:li resource="urn:article:first"/>
+    <x:li other:resource="urn:orphan"/><x:li x:resource="urn:missing"/><x:li x:resource="urn:ambiguous"/>
+    <x:li x:resource="urn:foreign"/><x:li x:resource="urn:article:first"/>`);
+  let feed;
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, origin + '/publisher.rdf');
+    return response(feed, 'application/rdf+xml');
+  });
+  for (const inner of [members + articles, articles + members]) {
+    feed = rssGraph(inner);
+    const { structuredContent: result } = await mapFeed({ url: origin + '/publisher.rdf' });
+    assert.equal(result.discovered, 2);
+    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(result.links, [
+      { url: origin + '/stories/two', title: 'Second', description: 'Publisher note', firstSource: 'publication-feed' },
+      { url: origin + '/one', title: 'First', firstSource: 'publication-feed' },
+    ]);
+  }
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('RDF needs a publisher channel/items/Seq, in the correct namespaces', async t => {
+  const seq = channel('<x:li x:resource="urn:item"/>');
+  const item = '<r:item x:about="urn:item"><r:link>/one</r:link></r:item>';
+  let body;
+  t.mock.method(globalThis, 'fetch', async () => response(body, 'application/rdf+xml'));
+  for (const structuralDecoy of [seq.replaceAll('x:Seq', 'other:Seq'), seq.replaceAll('r:items', 'other:items'),
+    `<other:graph>${seq}</other:graph>`, seq + seq]) {
+    body = rssGraph(structuralDecoy + item);
+    const { structuredContent: result } = await mapFeed({ url: origin + '/graph' });
+    assert.deepEqual(result.links, []);
+    assert.match(result.warnings[0], /Expected an RSS or Atom feed/u);
+  }
+});
+
+test('RSS 1.0 sequence references and subject identifiers respect the existing feed limits', async t => {
+  const longId = 'urn:' + 'x'.repeat(4096);
+  const feed = rssGraph(channel(`<x:li x:resource="${longId}"/>` +
+    '<x:li x:resource="urn:missing"/>'.repeat(2000) + '<x:li x:resource="urn:beyond"/>') +
+    `<r:item x:about="${longId}"><r:link>/overlong</r:link></r:item>
+    <r:item x:about="urn:beyond"><r:link>/beyond</r:link></r:item>`);
+  t.mock.method(globalThis, 'fetch', async () => response(feed, 'application/rdf+xml'));
+  const { structuredContent: result } = await mapFeed({ url: origin + '/long' });
+  assert.deepEqual(result.links, []);
+  assert.equal(result.truncated, true);
+});
+
 test('feed mapping returns a diagnostic for an invalid feed', async t => {
   t.mock.method(globalThis, 'fetch', async () => response('<rss><channel><item>', 'application/rss+xml'));
   const reply = await mapFeed({ url: origin + '/broken' });
