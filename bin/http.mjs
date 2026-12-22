@@ -7,18 +7,29 @@
  * @module bin/http
  */
 
+import { writeSync } from 'node:fs';
 import { startHttpServer } from '../lib/http.mjs';
 import { SERVER_INFO, retiredToolsetNotice } from '../lib/server.mjs';
 
-const { port, url } = await startHttpServer();
+const { server, port, url } = await startHttpServer();
 process.stderr.write(`${SERVER_INFO.title} listening on ${url} (port ${port})\n`);
 const toolsetNotice = retiredToolsetNotice(process.env.NUE_TOOLSET);
 if (toolsetNotice) process.stderr.write(`${toolsetNotice}\n`);
 
-/** Shut down cleanly so container orchestrators can roll instances. */
+const shutdownGraceMs = 8_000;
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
-    process.stderr.write(`received ${signal}, shutting down\n`);
-    process.exit(0);
+    if (!server.listening) return;
+    server.close();
+    process.stderr.write(`received ${signal}, draining active requests\n`);
+    setTimeout(() => {
+      // Some requests have since finished on keep-alive sockets. Reap those before declaring a forced exit.
+      server.closeIdleConnections();
+      // Allow close events to settle; neither timer keeps an otherwise idle process alive.
+      setTimeout(() => {
+        writeSync(process.stderr.fd, 'shutdown timed out; forcing process exit\n');
+        process.exit(1);
+      }, 100).unref();
+    }, shutdownGraceMs).unref();
   });
 }
