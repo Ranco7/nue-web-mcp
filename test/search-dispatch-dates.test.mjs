@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { callTool, getTools } from '../lib/tools.mjs';
 import { simpleSearch } from '../lib/search.mjs';
+import { publicationWindowDay } from '../lib/publication-dates.mjs';
 
 const def = getTools('full').find(d => d.name === 'nue_mcp_search_web');
 const query = 'cobalt ledger';
@@ -185,4 +186,36 @@ test('a real Retry-After exclusion takes precedence over the max-provider cap', 
   assert.deepEqual(called,['firecrawl','exa']);
   assert.deepEqual(r.rateLimitedProviders,['firecrawl']);
   assert.deepEqual(r.skipReasons,{parallel:'max_providers',firecrawl:'retry_after',keenable:'max_providers'});
+});
+
+test('a UTC publication window excludes imprecise dates without changing the reported text', async t => {
+  const admitted = ['2026-12-07', '2026-12-07T00:30:00Z', '2026-12-06T24:00:00.000Z',
+    '2026-12-06 23:30:00 -0200', 'Mon, 07 Dec 2026 00:30:00 GMT',
+    '2026-12-07 01:30:00 UTC', 'Mon, 07 Dec 2026 01:30:00 +0100'];
+  const outside = ['2026-12-07T00:30:00+08:00', '2026-12-07T24:00Z'];
+  const unknown = ['2026-12', '2026-12-07T00:30:00', '2019-04-28 06:01:07',
+    '2015-04-30T07:19:58', '2026-02-30T01:00Z', '2026-12-06T24:00:00.001Z',
+    'Tue, 07 Dec 2026 00:30:00 GMT'];
+  const dates = [...admitted, ...outside, ...unknown];
+  intercept(t, () => dates.map((value, i) => source(String(i), value)));
+  const options = { mode: 'single', providers: ['exa'], limit: dates.length };
+  const d = await search({ ...options, since: '2026-12-07', until: '2026-12-07' });
+  assert.deepEqual(d.results.map(row => row.publishedAt), admitted);
+  assert.deepEqual(d.dateFilter.candidateRows, { considered: dates.length, inWindow: admitted.length,
+    outsideWindow: outside.length, withoutUsableDate: unknown.length });
+  const all = await search(options);
+  assert.deepEqual(all.results.map(row => row.publishedAt), dates);
+  assert.equal(all.dateFilter, undefined);
+});
+
+test('zoned publication clocks yield their UTC day across Gregorian and year boundaries', () => {
+  for (const date of ['0000-01-01', '0099-12-31', '1900-02-28', '2000-02-29', '9999-12-31']) {
+    const start = Date.parse(date + 'T00:00:00Z');
+    for (const [clock, ms] of [['00:00', 0], ['23:59:59.999', 86_399_999], ['24:00', 86_400_000]])
+      for (const [zone, minutes] of [['-23:59', -1439], ['Z', 0], ['+0001', 1], ['+14:00', 840]])
+        assert.equal(publicationWindowDay(date + 'T' + clock + zone),
+          Math.floor((start + ms - minutes * 60_000) / 86_400_000));
+  }
+  for (const date of ['1900-02-29', '2026-04-31T24:00Z', '2026-12-07T24:00:01Z', '2026-12-07T00:30+24:00'])
+    assert.equal(publicationWindowDay(date), undefined);
 });
