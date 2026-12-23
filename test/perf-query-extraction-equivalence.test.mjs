@@ -73,9 +73,20 @@ test('html extraction: whitespace normalization, quoted angle brackets, <link> v
   assert.equal(visibleHtml('<p>visible</p>'), '<p>visible</p>');
   assert.ok(!visibleHtml('<p>keep</p><div hidden><p>secret</p></div>').includes('secret'));
 
-  // decodeEntities fast-path and named/numeric entities.
+  // decodeEntities fast-path, WHATWG case rules, valid uppercase aliases, and own-key isolation.
   assert.equal(decodeEntities('plain text'), 'plain text');
   assert.equal(decodeEntities('a&nbsp;b &mdash; &amp; &#65; &#x42;'), 'a b — & A B');
+  assert.equal(decodeEntities('&prime;|&Prime;|&#8243;|&#x2033;'), '′|″|″|″');
+  assert.equal(decodeEntities('&AMP;&LT;&GT;&QUOT;&COPY;&REG;&TRADE;'), '&<>"©®™');
+  assert.equal(
+    decodeEntities('&PRIME;&NBSP;&Lt;&Gt;&constructor;&toString;&valueOf;&hasOwnProperty;&__proto__;'),
+    '&PRIME;&NBSP;&Lt;&Gt;&constructor;&toString;&valueOf;&hasOwnProperty;&__proto__;',
+  );
+  const symbolTable = htmlToText(
+    '<table><tr><td>double prime = seconds = inches</td><td>&Prime;</td><td>&#8243;</td><td>&#x2033;</td><td>&constructor;</td></tr></table>',
+    'https://example.org/symbols.html',
+  ).text;
+  assert.match(symbolTable, /″\s*\|\s*″\s*\|\s*″\s*\|\s*&constructor;/u);
 
   // Batch witnessHtmlSection index across multiple legacy anchors on one document.
   const url = 'https://example.org/manual';
