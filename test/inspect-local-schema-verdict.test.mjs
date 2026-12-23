@@ -131,3 +131,58 @@ test('draft-07 refs cannot supply missing sibling requirements; 2020-12 keeps th
   assert.equal(modern.extraction.verification.matchesRequestedSchema,false);
   assert.deepEqual(modern.extraction.verification.missing,['release_date']);
 });
+
+test('a rounded flat JSON number cannot claim an exact publisher quote', async t => {
+  // CockroachDB v26.3 Log Formats, structured node_restart event.
+  const body = '{"Timestamp":1610833757080706620,"EventType":"node_restart"}';
+  const run = stub(t, body, 'application/json');
+  const result = await run({ type: 'object', properties: {
+    Timestamp: { type: 'number' }, EventType: { type: 'string' },
+  }, required: ['Timestamp', 'EventType'] });
+  assert.deepEqual(result.fields, { EventType: 'node_restart' });
+  assert.equal(result.extraction.status, 'partial');
+  assert.deepEqual(result.extraction.unresolvedFields, ['Timestamp']);
+  assert.deepEqual(result.evidence.map(row => row.path), ['/EventType']);
+  const [rejected] = result.unverifiedEvidence;
+  assert.equal(rejected.path, '/Timestamp');
+  assert.equal(rejected.quote, body.slice(rejected.start, rejected.end));
+  assert.equal(rejected.quote, '1610833757080706620');
+});
+
+test('flat numeric evidence preserves equivalent decimal spellings and withholds lossy ones', async t => {
+  const body = '{"safe":9007199254740991,"exp":1.7500E+01,"tiny":5e-324,' +
+    '"long":0.1234567890123456789,"under":1e-400,"sign":-0,"id":"9007199254740993"}';
+  const run = stub(t, body, 'application/json');
+  const properties = Object.fromEntries(Object.keys(JSON.parse(body)).map(key =>
+    [key, { type: key === 'id' ? 'string' : 'number' }]));
+  const result = await run({ type: 'object', properties, required: Object.keys(properties) });
+  assert.deepEqual(result.fields, { safe: Number.MAX_SAFE_INTEGER, exp: 17.5,
+    tiny: Number.MIN_VALUE, id: '9007199254740993' });
+  assert.deepEqual(result.evidence.map(row => row.quote),
+    ['9007199254740991', '1.7500E+01', '5e-324', '"9007199254740993"']);
+  assert.deepEqual(result.extraction.unresolvedFields, ['long', 'under', 'sign']);
+  assert.equal(result.extraction.status, 'partial');
+});
+
+test('an indivisible JSON quote must support every number, including at the root', async t => {
+  const items = '[1610833757080706620]';
+  const exact = { '9007199254740993': 'literal "9007199254740993"', rate: 17.5 };
+  const body = '{"items":' + items + ',"meta":' + JSON.stringify(exact) + '}';
+  const array = { type: 'array', items: { type: 'number' } };
+  const run = stub(t, body, 'application/json');
+  const siblings = await run({ type: 'object', properties: { items: array, meta: { type: 'object' } },
+    required: ['items', 'meta'] });
+  assert.equal(siblings.extraction.status, 'partial');
+  assert.deepEqual(siblings.fields, { meta: exact });
+  assert.deepEqual(siblings.evidence.map(row => row.path), ['/meta']);
+  assert.equal(siblings.unverifiedEvidence[0].quote, items);
+  const rootObject = await run({ type: 'object' });
+  const rootArray = await stub(t, items, 'application/json')(array);
+  for (const [result, raw] of [[rootObject, body], [rootArray, items]]) {
+    assert.equal(result.extraction.status, 'partial');
+    assert.deepEqual(result.evidence, []);
+    assert.deepEqual(result.unverifiedEvidence.map(({ path, quote }) => [path, quote]), [['', raw]]);
+  }
+  assert.deepEqual(rootObject.fields, {});
+  assert.equal(rootArray.fields, undefined);
+});
