@@ -175,3 +175,67 @@ test('an unrelated JSON example is harmless, but a named section cannot borrow a
     assert.equal(r.extraction.status,'partial');
   }
 });
+
+test('legal JSON fence variations preserve the source and the owning field offset', async t => {
+  let doc;
+  t.mock.method(globalThis, 'fetch', async () => new Response(doc, {headers:{'content-type':'text/markdown'}}));
+  for (const mark of ['`', '~']) {
+    const delim = mark.repeat(3);
+    const example = '   ' + delim + 'JSON\r\n  {"replicas":5}\r\n  ' + delim + mark + '\t';
+    for (const neighbor of ['', '## Staging\r\n```json\r\n{"replicas":2}\r\n```\r\n\r\n']) {
+      doc = '# Deploy 🌙\r\n' + neighbor + '## Production\r\nExample value 5:\r\n' + example;
+      const page = (await invoke({replicas:field('integer')}, {prompt:'Production replicas'})).structuredContent;
+      assert.equal(page.extraction.status, 'complete');
+      assert.equal(page.fields.replicas, 5);
+      assert.equal(page.text, doc);
+      assert.equal(proof(page, '/replicas').start, doc.indexOf('5}'));
+    }
+  }
+});
+
+test('unclosed or non-JSON neighbors cannot lend a requested section their fields', async t => {
+  let doc;
+  t.mock.method(globalThis, 'fetch', async () => new Response(doc, {headers:{'content-type':'text/markdown'}}));
+  const staging = '## Staging\n```json\n{"replicas":2}\n```\n';
+  const read = async prompt => (await invoke({replicas:field('integer')}, {prompt})).structuredContent;
+  for (const close of ['~~~', '```', '~~~~ trailing text', '    ~~~~']) {
+    doc = staging + '## Production\n~~~~json\n{"replicas":5}\n' + close;
+    const absent = await read('Production replicas');
+    assert.equal(absent.extraction.status, 'partial');
+    assert.deepEqual(absent.evidence, []);
+    assert.equal(absent.fields?.replicas, undefined);
+    assert.equal((await read('Staging replicas')).fields.replicas, 2);
+  }
+  // An example that *shows* Markdown cannot rename the real source section.
+  doc = staging + '## Production\n~~~~markdown\n## Canary\n```json\n{"replicas":7}\n```\n~~~~\n' +
+    '~~~json\n{"replicas":5}\n~~~~';
+  assert.equal((await read('Production replicas')).fields.replicas, 5);
+  assert.equal((await read('Canary replicas')).fields?.replicas, undefined);
+});
+
+test('root JSON shapes obey the same section ownership as named fields', async t => {
+  let doc;
+  t.mock.method(globalThis, 'fetch', async () => new Response(doc, {headers:{'content-type':'text/markdown'}}));
+  for (const [schema, value] of [
+    [{type:'array', items:{type:'integer'}}, n => [n]],
+    [{type:'object'}, n => ({replicas:n})],
+    [{type:'object', properties:{replicas:{type:'integer'}}, required:['replicas']}, n => ({replicas:n})],
+  ]) {
+    const read = async prompt => (await callTool(def, {url, engine:'local', schema, prompt}, {})).structuredContent;
+    const section = (title, n) => '## ' + title + '\n ~~~json\n' + JSON.stringify(value(n)) + '\n  ~~~~';
+    doc = section('Settings',5);
+    for (const question of ['How many replicas are there?', 'What is the number of replicas?'])
+      assert.deepEqual((await read(question)).fields, value(5));
+    doc = section('Staging',2);
+    for (const absent of ['Production replicas', 'How many production replicas are there?'])
+      assert.equal((await read(absent)).extraction.status, 'partial');
+    assert.deepEqual((await read('Staging replicas')).fields, value(2));
+    doc += '\n\n' + section('Production',5);
+    const chosen = await read('Production replicas');
+    assert.deepEqual(chosen.fields, value(5));
+    assert.ok(proof(chosen, schema.properties ? '/replicas' : '').start > doc.indexOf('## Production'));
+    const unscoped = await read(undefined);
+    assert.equal(unscoped.extraction.status, 'partial');
+    assert.deepEqual(unscoped.evidence, []);
+  }
+});
