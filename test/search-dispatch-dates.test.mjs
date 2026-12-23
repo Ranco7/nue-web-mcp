@@ -284,6 +284,30 @@ test('Fast leaves explicit caps, selections, terminal errors and cancellation al
   assert.deepEqual(called, ['exa']);
 });
 
+test('a backup cooled by a simultaneous search is skipped without a second request', async t => {
+  // The shared cooldown from this sample ends before any following test.
+  const now = Date.now() - 120_000;
+  t.mock.method(Date, 'now', () => now);
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const called = intercept(t, async key => {
+    if (key === 'exa') { await hold; return new Response('busy', { status: 429 }); }
+    if (key === 'keenable') return new Response('busy', { status: 429, headers: { 'retry-after': '45' } });
+    return [source(key)];
+  });
+  const pending = search({ preset: 'fast' });
+  assert.deepEqual(called, ['exa']);
+  try {
+    const concurrent = await callTool(def, { query, mode: 'single', providers: ['keenable'] });
+    assert.match(concurrent.content[0].text, /^RATE_LIMIT:/u);
+  } finally { release(); }
+  const recovered = await pending;
+  assert.deepEqual(called, ['exa','keenable','parallel']);
+  assert.deepEqual(recovered.attempts.map(a => a.vendor), ['Exa','Parallel']);
+  assert.equal(recovered.skipReasons.keenable, 'retry_after');
+  assert.equal(recovered.results[0].url, source('parallel').url);
+});
+
 test('Fast substitutes within the remaining deadline and never re-queries a cooling source', async t => {
   let tick = 0, elapsed = 850, cacheThrottle = false;
   t.mock.method(performance, 'now', () => tick);
