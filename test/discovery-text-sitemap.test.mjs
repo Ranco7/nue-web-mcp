@@ -110,7 +110,7 @@ test('legacy and ambiguous representations do not get interpreted as text sitema
     ['range marked list', {[list]: () => apparentFull(target)}, [root, robots, list, xml]],
     ['wrong sitemap MIME', {[list]: () => html(target)}, [root, robots, list, xml]],
     ['mixed content', {[list]: () => plain(target + '\nPublished example ends here')}, [root, robots, list, xml]],
-    ['redirected list', {[list]: () => redirect(replacement), [replacement]: () => plain(target)}, [root, robots, list, replacement, xml]],
+    ['redirected list', {[list]: () => redirect(replacement), [replacement]: () => plain(target)}, [root, robots, list, xml, replacement]],
     ['cross-origin sitemap redirect', {[list]: () => redirect('https://other.example.org/index.txt')}, [root, robots, list, xml]],
   ]) {
     await t.test(name, async t => {
