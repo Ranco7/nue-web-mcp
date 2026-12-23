@@ -223,3 +223,115 @@ test('zoned publication clocks yield their UTC day across Gregorian and year bou
     'Tue, 7 Dec 2026 00:30 GMT', '7 Dec 2026 00:30', '7 Xxx 2026 00:30 GMT', '7 Dec 2026 24:00 +0000'])
     assert.equal(publicationWindowDay(date), undefined);
 });
+
+test('Fast replaces a failed default source in route order, without widening healthy or empty searches', async t => {
+  const compact = getTools('full').find(tool => tool.name === 'nue_mcp_search');
+  let outcome = '429', failSecond = false;
+  const called = intercept(t, key => {
+    if (key === 'exa') {
+      if (outcome === '429') return new Response('Too many requests', { status: 429 });
+      if (outcome === 'wrapped') return Response.json({ result: { isError: true, content: [
+        { type: 'text', text: 'web_search_exa error (429): rate limit' },
+      ] } });
+      if (outcome === 'empty') return [];
+    }
+    if (key === 'keenable' && failSecond) return new Response('unavailable', { status: 503 });
+    return [source(key)];
+  });
+  const r = await search({}, { defaultPreset: 'fast' });
+  assert.deepEqual(called.splice(0), ['exa','keenable']);
+  assert.deepEqual(r.attempts.map(a => [a.vendor,a.outcome,a.code]), [
+    ['Exa','failed','RATE_LIMIT'], ['Keenable','results',undefined],
+  ]);
+  assert.deepEqual(r.providerOutcomes, { withCandidates: 1, empty: 0, failed: 1 });
+  assert.deepEqual(r.results[0].providers, ['keenable']);
+  assert.equal(r.coverage.targetProviders, 1);
+  outcome = 'wrapped'; failSecond = true;
+  const next = await callTool(compact, { query, preset: 'fast' });
+  assert.equal(next.isError, undefined, next.content[0].text);
+  assert.deepEqual(called.splice(0), ['exa','keenable','parallel']);
+  assert.equal(next.structuredContent.results[0].url, source('parallel').url);
+  for (outcome of ['healthy','empty']) {
+    const answer = await search({ preset: 'fast' });
+    assert.deepEqual(called.splice(0), ['exa']);
+    assert.equal(answer.results.length, outcome === 'empty' ? 0 : 1);
+  }
+});
+
+test('Fast leaves explicit caps, selections, terminal errors and cancellation alone', async t => {
+  let status = 429;
+  let abort;
+  const called = intercept(t, () => {
+    abort?.abort();
+    return new Response('refused', { status });
+  });
+  for (const [options, expected] of [
+    [{ maxProviders: 1 }, ['exa']], [{ providers: ['exa'] }, ['exa']],
+    [{ mode: 'single', providers: ['parallel'] }, ['parallel']],
+    [{ mode: 'merge', providers: ['parallel','keenable'] }, ['parallel','keenable']],
+  ]) {
+    const r = await callTool(def, { query, preset: 'fast', ...options });
+    assert.equal(r.isError, true);
+    assert.deepEqual(called.splice(0), expected);
+  }
+  status = 400;
+  const terminal = await callTool(def, { query, preset: 'fast' });
+  assert.match(terminal.content[0].text, /^BAD_REQUEST:/u);
+  assert.deepEqual(called.splice(0), ['exa']);
+  abort = new AbortController();
+  const cancelled = await callTool(def, { query, preset: 'fast' }, {}, abort.signal);
+  assert.match(cancelled.content[0].text, /^ABORTED:/u);
+  assert.deepEqual(called, ['exa']);
+});
+
+test('a backup cooled by a simultaneous search is skipped without a second request', async t => {
+  // The shared cooldown from this sample ends before any following test.
+  const now = Date.now() - 120_000;
+  t.mock.method(Date, 'now', () => now);
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const called = intercept(t, async key => {
+    if (key === 'exa') { await hold; return new Response('busy', { status: 429 }); }
+    if (key === 'keenable') return new Response('busy', { status: 429, headers: { 'retry-after': '45' } });
+    return [source(key)];
+  });
+  const pending = search({ preset: 'fast' });
+  assert.deepEqual(called, ['exa']);
+  try {
+    const concurrent = await callTool(def, { query, mode: 'single', providers: ['keenable'] });
+    assert.match(concurrent.content[0].text, /^RATE_LIMIT:/u);
+  } finally { release(); }
+  const recovered = await pending;
+  assert.deepEqual(called, ['exa','keenable','parallel']);
+  assert.deepEqual(recovered.attempts.map(a => a.vendor), ['Exa','Parallel']);
+  assert.equal(recovered.skipReasons.keenable, 'retry_after');
+  assert.equal(recovered.results[0].url, source('parallel').url);
+});
+
+test('Fast substitutes within the remaining deadline and never re-queries a cooling source', async t => {
+  let tick = 0, elapsed = 850, cacheThrottle = false;
+  t.mock.method(performance, 'now', () => tick);
+  const timers = [], realTimer = setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...rest) => {
+    timers.push(ms); return realTimer(fn, ms, ...rest);
+  });
+  const called = intercept(t, key => {
+    if (key !== 'exa') return [source(key)];
+    tick += elapsed;
+    return new Response('busy', { status: 429, headers: cacheThrottle ? { 'retry-after': '10' } : {} });
+  });
+  const options = { query, preset: 'fast', timeoutMs: 1000 };
+  await search(options);
+  assert.deepEqual(called.splice(0), ['exa','keenable']);
+  assert.deepEqual(timers.splice(0), [1000,150]);
+  elapsed = 1000;
+  const expired = await callTool(def, options);
+  assert.equal(expired.isError, true);
+  assert.deepEqual(called.splice(0), ['exa']);
+  elapsed = 10; cacheThrottle = true;
+  await search(options);
+  assert.deepEqual(called.splice(0), ['exa','keenable']);
+  const subsequent = await search(options);
+  assert.deepEqual(called, ['keenable']);
+  assert.equal(subsequent.skipReasons.exa, 'retry_after');
+});
