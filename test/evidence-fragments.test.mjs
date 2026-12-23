@@ -117,3 +117,41 @@ test('legacy RFC numbered headings require the matching publisher, RFC number an
   for (const [text, link] of [[doc, u.replace('1234', '1256')], [doc, u.replace('www.rfc-editor.org', 'example.org')],
     [doc + '\n12.1.  Duplicate heading', u]]) assert.equal(evidenceRegion(text, link).kind, 'first_window');
 });
+
+test('dashed RFC sections need two consecutive, uniquely owned headings across the printed pages', async t => {
+  const doc = 'https://www.rfc-editor.org/rfc/rfc1234.html';
+  const section = (n, title) => '<span class="h' + (n.split('.').length + 1) +
+    '"><a class="selflink" id="section-' + n + '" href="#section-' + n + '">' + n + '</a> ' + title + '</span>';
+  const first = section('5', '- A section'), second = section('6', 'Following section');
+  const before = '<pre>Request for Comments: 1234\n' + 'Introductory text. '.repeat(25) + '\n5 - A section . . . . . 7\n';
+  const inside = '\nInside the requested section.\n6 - An ordinary list entry\n' + section('5.1', '- A child') +
+    '\n[Page 7]</pre>\n<hr/><!--NewPage--><pre class="newpage">RFC 1234\nAn important continuation.\n';
+  const good = before + first + inside + second + '\nBeyond the requested section.\n</pre>';
+  let body = good;
+  t.mock.method(globalThis, 'fetch', async () => new Response(body, {headers: {'content-type':'text/html'}}));
+  const read = async () => (await readPages({urls:[doc + '#section-5'], reader:'direct', query:'"An important continuation."'}, {fetch:{publicOnly:true}})).results[0];
+  const row = await read(), canonical = htmlToText(good, doc).text;
+  assert.deepEqual(row.passageScope, {kind:'fragment', start:canonical.indexOf('\n5 - A section\n') + 1,
+    end:canonical.indexOf('\n6 Following section\n') + 1});
+  assert.equal(row.passages[0].text,'An important continuation.');
+  // An unowned dotted lookalike must not outrank the publisher's actual ID.
+  body = good.replace(first, '5.  An ordinary example\n'+first);
+  assert.equal((await read()).passageScope.start, htmlToText(body, doc).text.indexOf('\n5 - A section\n') + 1);
+  const appendix = '<span class="h2 appendix"><a class="selflink" id="appendix-A" href="#appendix-A">A</a> - Independent notes</span>\n';
+  for (const [why, altered] of [
+    ['links in the table of contents do not own a section', good.replace(' id="section-5"', '')],
+    ['a second ID owner makes the browser destination ambiguous', good.replace(first, first + '<a id="section-5"></a>')],
+    ['an identical visible line cannot give a unique offset', good.replace(first, '5 - A section\n'+first)],
+    ['an inline label cannot borrow an unrelated offset', good.replace(first, '5 - A section\nPrefix '+first)],
+    ['the next heading must be verifiable', good.replace(second, '6 Following section')],
+    ['do not cross an intervening heading', good.replace(second, '<span class="h2">Separate topic</span>\n'+second)],
+    ['a heading with an additional class is still a peer', good.replace(second, appendix+second)],
+    ['a heading in an ARIA role list is still a peer', good.replace(second, '<span role="heading group" aria-level="2">Appendix</span>\n'+second)],
+    ['a wrapped heading is still a peer', good.replace(second, '<span>'+appendix.replace('h2 appendix','h2')+'</span>\n'+second)],
+    ['a conflicting extent vetoes the dotted text fallback', good.replace(first, '5.  A running example\n'+first).replace(second, appendix+second)],
+    ['hidden content cannot establish a section', good.replace(first, first.replace('class="h2"', 'hidden class="h2"'))],
+  ]) {
+    body = altered;
+    assert.equal((await read()).passageScope.kind, 'first_window', why);
+  }
+});
