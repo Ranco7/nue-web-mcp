@@ -328,3 +328,163 @@ test('direct mislabelled feed enforces completeness, unified UTF-8 labels, fatal
   assert.match(oversized.structuredContent.warnings[0], /exceeds \d+ bytes/u);
   assert.equal(fetch.mock.callCount(), 21);
 });
+
+const dcNs = 'http://purl.org/dc/elements/1.1/';
+const dctermsNs = 'http://purl.org/dc/terms/';
+
+test('Dublin Core dc:date and dcterms:issued preserve exact semantics, precedence, namespaces, and validation', async t => {
+  const rss1Feed = `<rdf:RDF xmlns:rdf="${rdf}" xmlns="${rss1}" xmlns:dc="${dcNs}" xmlns:dcterms="${dctermsNs}" xmlns:alt="${dcNs}" xmlns:fake="urn:not-dc" xmlns:noslash="http://purl.org/dc/elements/1.1" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+    <channel rdf:about="${origin}/feed">
+      <title>Journal</title>
+      <dc:date>2020-01-01</dc:date>
+      <dcterms:issued>2020-01-02</dcterms:issued>
+      <items><rdf:Seq>
+        <rdf:li rdf:resource="urn:a"/>
+        <rdf:li rdf:resource="urn:b"/>
+        <rdf:li rdf:resource="urn:c"/>
+        <rdf:li rdf:resource="urn:d"/>
+        <rdf:li rdf:resource="urn:e"/>
+        <rdf:li rdf:resource="urn:f"/>
+        <rdf:li rdf:resource="urn:g"/>
+        <rdf:li rdf:resource="urn:h"/>
+      </rdf:Seq></items>
+    </channel>
+    <item rdf:about="urn:a">
+      <title>Nature style date</title><link>/a</link>
+      <dc:date>\n  2026-12-23\n</dc:date>
+      <content:encoded><![CDATA[<dc:date>1999-01-01</dc:date>]]></content:encoded>
+    </item>
+    <item rdf:about="urn:b">
+      <title>Issued beats dc:date</title><link>/b</link>
+      <dc:date>2026-12-20</dc:date>
+      <dcterms:issued>2026-12-23T14:30:05.5Z</dcterms:issued>
+      <pubDate>not an RSS 1.0 field</pubDate>
+    </item>
+    <item rdf:about="urn:c">
+      <title>Non-dc prefix and year-month</title><link>/c</link>
+      <alt:date><![CDATA[2026-12]]></alt:date>
+      <dc:date>2026-11</dc:date>
+    </item>
+    <item rdf:about="urn:d">
+      <title>Invalid then valid dc:date</title><link>/d</link>
+      <dc:date>2026-02-29</dc:date>
+      <dc:date>2026-12-23<span>nested</span></dc:date>
+      <dc:date>2026-12-23<x/></dc:date>
+      <dc:date>2026-12-23T12:00:00</dc:date>
+      <dc:date>2026-01-01/2026-12-31</dc:date>
+      <dc:date>circa 2026</dc:date>
+      <dcterms:date>2024-02-29</dcterms:date>
+    </item>
+    <item rdf:about="urn:e">
+      <title>Wrong namespace and case ignored</title><link>/e</link>
+      <fake:date>2026-12-23</fake:date>
+      <noslash:date>2026-12-23</noslash:date>
+      <dc:Date>2026-12-23</dc:Date>
+      <dc:date>1900-02-29</dc:date>
+      <dc:date>2026-12-23T12:00+24:00</dc:date>
+      <dc:date>${' '.repeat(4100)}2026-12-23</dc:date>
+    </item>
+    <item rdf:about="urn:f">
+      <title>Default namespace rebinding and year</title><link>/f</link>
+      <date xmlns="${dcNs}">2026</date>
+    </item>
+    <item rdf:about="urn:g">
+      <title>Zoned offset and leap century</title><link>/g</link>
+      <dc:date>2000-02-29T00:00-05:00</dc:date>
+    </item>
+    <item rdf:about="urn:h">
+      <title>No date does not inherit channel date</title><link>/h</link>
+    </item>
+  </rdf:RDF>`;
+
+  const rss2AndAtom = {
+    rss2: `<?xml version="1.0"?><rss version="2.0" xmlns:dc="${dcNs}" xmlns:dcterms="${dctermsNs}"><channel>
+      <dc:date>2020-01-01</dc:date>
+      <item><title>pubDate after dc:date and issued</title><link>/r1</link>
+        <dc:date>2026-12-20</dc:date><dcterms:issued>2026-12-21</dcterms:issued>
+        <pubDate>Wed, 23 Dec 2026 00:00:00 GMT</pubDate></item>
+      <item><title>Empty pubDate falls back to dc:date</title><link>/r2</link>
+        <pubDate>   </pubDate><dc:date>2026-12-22</dc:date></item>
+    </channel></rss>`,
+    atom: `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="${dcNs}" xmlns:dcterms="${dctermsNs}">
+      <entry><title>Atom updated suppresses dc:date</title><link href="/a1"/>
+        <dc:date>2026-12-20</dc:date><updated>2026-12-23T10:00:00Z</updated></entry>
+      <entry><title>Atom published beats issued</title><link href="/a2"/>
+        <dcterms:issued>2026-12-21</dcterms:issued><published>2026-12-23T09:00:00Z</published></entry>
+    </feed>`,
+  };
+
+  let body = rss1Feed, mime = 'application/rss+xml';
+  t.mock.method(globalThis, 'fetch', async () => response(body, mime));
+
+  const rss1Out = (await mapFeed({ url: origin + '/nature.rdf' })).structuredContent;
+  assert.equal(rss1Out.discovered, 8);
+  assert.deepEqual(rss1Out.links, [
+    { url: origin + '/a', title: 'Nature style date', date: '2026-12-23', firstSource: 'publication-feed' },
+    { url: origin + '/b', title: 'Issued beats dc:date', published: '2026-12-23T14:30:05.5Z', firstSource: 'publication-feed' },
+    { url: origin + '/c', title: 'Non-dc prefix and year-month', date: '2026-12', firstSource: 'publication-feed' },
+    { url: origin + '/d', title: 'Invalid then valid dc:date', date: '2024-02-29', firstSource: 'publication-feed' },
+    { url: origin + '/e', title: 'Wrong namespace and case ignored', firstSource: 'publication-feed' },
+    { url: origin + '/f', title: 'Default namespace rebinding and year', date: '2026', firstSource: 'publication-feed' },
+    { url: origin + '/g', title: 'Zoned offset and leap century', date: '2000-02-29T00:00-05:00', firstSource: 'publication-feed' },
+    { url: origin + '/h', title: 'No date does not inherit channel date', firstSource: 'publication-feed' },
+  ]);
+
+  body = rss2AndAtom.rss2;
+  const rss2Out = (await mapFeed({ url: origin + '/rss2.xml' })).structuredContent;
+  assert.deepEqual(rss2Out.links, [
+    { url: origin + '/r1', title: 'pubDate after dc:date and issued', published: 'Wed, 23 Dec 2026 00:00:00 GMT', firstSource: 'publication-feed' },
+    { url: origin + '/r2', title: 'Empty pubDate falls back to dc:date', date: '2026-12-22', firstSource: 'publication-feed' },
+  ]);
+
+  body = rss2AndAtom.atom;
+  mime = 'application/atom+xml';
+  const atomOut = (await mapFeed({ url: origin + '/atom.xml' })).structuredContent;
+  assert.deepEqual(atomOut.links, [
+    { url: origin + '/a1', title: 'Atom updated suppresses dc:date', updated: '2026-12-23T10:00:00Z', firstSource: 'publication-feed' },
+    { url: origin + '/a2', title: 'Atom published beats issued', published: '2026-12-23T09:00:00Z', firstSource: 'publication-feed' },
+  ]);
+});
+
+test('fallback dc:date and dcterms:issued yield to links and firstSource under tight output budgets', async t => {
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    id: `urn:item:${i}`,
+    base: `<item rdf:about="urn:item:${i}"><title>Article ${i} title padding text</title><link>/articles/item-${i}</link>`,
+  }));
+  const makeFeed = tag => `<rdf:RDF xmlns:rdf="${rdf}" xmlns="${rss1}" xmlns:dc="${dcNs}" xmlns:dcterms="${dctermsNs}">
+    <channel rdf:about="${origin}/feed"><items><rdf:Seq>${items.map(x => `<rdf:li rdf:resource="${x.id}"/>`).join('')}</rdf:Seq></items></channel>
+    ${items.map(x => x.base + (tag ?? '') + '</item>').join('')}
+  </rdf:RDF>`;
+
+  let body = makeFeed();
+  t.mock.method(globalThis, 'fetch', async () => response(body, 'application/rss+xml'));
+  const baseline = await mapFeed({ url: origin + '/feed.rdf', limit: 12, maxUtf8Bytes: 4500 });
+  const exactBudget = Buffer.byteLength(baseline.content[0].text);
+  assert.ok(exactBudget >= 1000, 'baseline must exceed the 1000-byte minimum budget floor');
+  const noSourceBudget = Buffer.byteLength(JSON.stringify({
+    ...baseline.structuredContent,
+    links: baseline.structuredContent.links.map(({ firstSource, ...row }) => row),
+  }));
+  assert.ok(noSourceBudget >= 1000);
+
+  for (const [label, tag, field] of [
+    ['dc:date', '<dc:date>2026-12-23</dc:date>', 'date'],
+    ['dcterms:issued', '<dcterms:issued>2026-12-23</dcterms:issued>', 'published'],
+  ]) {
+    body = makeFeed(tag);
+    const tight = await mapFeed({ url: origin + '/feed.rdf', limit: 12, maxUtf8Bytes: exactBudget });
+    assert.equal(tight.structuredContent.links.length, 12, label);
+    assert.equal(tight.structuredContent.continuation, undefined, label);
+    assert.ok(tight.structuredContent.links.every(row => row.firstSource === 'publication-feed'), label);
+    assert.ok(tight.structuredContent.links.every(row => row[field] === undefined), label);
+
+    const tighter = await mapFeed({ url: origin + '/feed.rdf', limit: 12, maxUtf8Bytes: noSourceBudget });
+    assert.equal(tighter.structuredContent.links.length, 12, label);
+    assert.equal(tighter.structuredContent.continuation, undefined, label);
+
+    const slack = await mapFeed({ url: origin + '/feed.rdf', limit: 12, maxUtf8Bytes: exactBudget + 60 });
+    assert.equal(slack.structuredContent.links.length, 12, label);
+    assert.equal(slack.structuredContent.continuation, undefined, label);
+    assert.ok(slack.structuredContent.links.filter(row => row[field] === '2026-12-23').length >= 2, label);
+  }
+});
