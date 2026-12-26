@@ -42,7 +42,7 @@ npm pack --dry-run
 
 ## Repository contracts to preserve
 
-1. **Calendar version sync (`test/version.test.mjs`)**: Release versions use Beijing date format `YYYY.M.D`. Keep `lib/version.mjs`, `package.json`, and `package-lock.json` (`version` and `packages[""].version`) identical whenever bumping a version.
+1. **Calendar version sync (`test/version.test.mjs`)**: Release versions use Beijing date format `YYYY.M.D`. Before each deployment, update `lib/version.mjs`, `package.json`, and `package-lock.json` (`version` and `packages[""].version`) to the current Beijing release date; keep the same version for repeat deployments that day (Git commit IDs distinguish them). Run `node --test test/version.test.mjs` before deploying, then verify the version reported by MCP initialization and health after deployment.
 2. **Engine floor sync**: Keep `engines.node` in `package.json` and `packages[""].engines.node` in `package-lock.json` aligned without altering dependency resolution.
 3. **Public tool names and legacy compatibility (`lib/tool-names.mjs`, `test/catalog-compatibility.test.mjs`, `test/retire-lite-migration.test.mjs`)**: Keep the six `bin` entries in `package.json` intact, keep `NUE_TOOLSET` backward-compatible, and preserve legacy tool-name remapping (`publicToolRequest`).
 4. **Node.js vs Worker parity (`src/worker.mjs`, `scripts/build-worker.mjs`)**: Do not import `node:*` built-ins into modules reachable from `src/worker.mjs`. If dependencies bundled into `dist/worker.mjs` change, review `LICENSES.release-heading.txt` and `scripts/htmlparser2-side-effects.mjs`.
