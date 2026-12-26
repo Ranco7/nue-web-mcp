@@ -488,3 +488,225 @@ test('fallback dc:date and dcterms:issued yield to links and firstSource under t
     assert.ok(slack.structuredContent.links.filter(row => row[field] === '2026-12-23').length >= 2, label);
   }
 });
+
+test('HTML feed discovery normalizes publisher feed: and feed:// alternate links within same-origin bounds', async t => {
+  const feedXml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+    <item><title>Release 1</title><link>/news/releases/r1/</link><pubDate>Tue, 22 Dec 2026 18:00:00 GMT</pubDate></item>
+  </channel></rss>`;
+  const httpOrigin = 'http://example.org';
+  let html = '';
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    if (url === origin + '/news/releases/' || url === httpOrigin + '/news/releases/')
+      return response(html, 'text/html; charset=UTF-8');
+    if (url === origin + '/redirect')
+      return new Response('', { status: 302, headers: { location: 'https://other.example/feed' } });
+    if (url === origin + '/news/releases/rss/' || url === origin + '/news/releases/rss/?v=1' ||
+        url === httpOrigin + '/news/releases/rss/')
+      return response(feedXml, 'application/rss+xml; charset=UTF-8');
+    return new Response('not found', { status: 404 });
+  });
+
+  // 1. HTTPS origin: feed://, FEED://, feed:https://, whitespace, query+fragment, dedup, and hostile <base>
+  for (const [label, head, expectedFeed] of [
+    [
+      'feed:// same-origin with dedup and hostile base',
+      '<base href="https://other.example/">' +
+      '<link rel="alternate" type="application/rss+xml" href="  feed://example.org/news/releases/rss/#top  ">' +
+      '<link rel="alternate" type="application/rss+xml" href="https://example.org/news/releases/rss/">',
+      origin + '/news/releases/rss/',
+    ],
+    [
+      'uppercase FEED:// with default port and query',
+      '<link rel="alternate" type="application/atom+xml; charset=utf-8" href="FEED://EXAMPLE.ORG:443/news/releases/rss/?v=1#frag">',
+      origin + '/news/releases/rss/?v=1',
+    ],
+    [
+      'explicit Feed:HTTPS:// same-origin',
+      '<link rel="alternate" type="application/rss+xml" href="Feed:HTTPS://example.org/news/releases/rss/">',
+      origin + '/news/releases/rss/',
+    ],
+  ]) {
+    html = `<!doctype html><html><head>${head}</head><body></body></html>`;
+    calls.length = 0;
+    const reply = await mapFeed({ url: origin + '/news/releases/' });
+    assert.equal(reply.isError, undefined, label);
+    assert.equal(reply.structuredContent.manifestUrl, expectedFeed, label);
+    assert.equal(reply.structuredContent.discovered, 1, label);
+    assert.deepEqual(reply.structuredContent.warnings, [], label);
+    assert.deepEqual(calls, [origin + '/news/releases/', expectedFeed], label);
+  }
+
+  // 2. HTTP origin: feed:// and feed:http:// stay http:// (same-origin); feed:https:// rejected
+  for (const [label, href] of [
+    ['http feed://', 'feed://example.org/news/releases/rss/'],
+    ['http feed:http://', 'feed:http://example.org/news/releases/rss/'],
+  ]) {
+    html = '<html><head>' +
+      '<link rel="alternate" type="application/rss+xml" href="feed:https://example.org/news/releases/rss/">' +
+      `<link rel="alternate" type="application/rss+xml" href="${href}">` +
+      '</head></html>';
+    calls.length = 0;
+    const httpReply = await mapFeed({ url: httpOrigin + '/news/releases/' });
+    assert.equal(httpReply.structuredContent.manifestUrl, httpOrigin + '/news/releases/rss/', label);
+    assert.equal(httpReply.structuredContent.discovered, 1, label);
+    assert.deepEqual(calls, [httpOrigin + '/news/releases/', httpOrigin + '/news/releases/rss/'], label);
+  }
+
+  // 3. Reject downgrades, cross-origin, malformed/special-scheme smuggling, userinfo, illegal schemes, and body-only anchors
+  const badHrefs = [
+    'feed:http://example.org/news/releases/rss/', // HTTPS downgrade
+    'feed://other.example/news/releases/rss/',
+    'feed://example.org:8443/news/releases/rss/',
+    'feed:///example.org/news/releases/rss/',
+    'feed://\\example.org/news/releases/rss/',
+    'feed://example.org\\@other.example/news/releases/rss/',
+    'feed://user:pass@example.org/news/releases/rss/',
+    'feed://@example.org/news/releases/rss/',
+    'feed:https://user:pass@example.org/news/releases/rss/',
+    'feed:https:///example.org/news/releases/rss/',
+    'feed:https:news/releases/rss/',
+    'feed:javascript:alert(1)',
+    'feed:data:application/rss+xml,<rss/>',
+    'feed:file:///etc/passwd',
+    'feed:feed://example.org/news/releases/rss/',
+    'fe\ted://example.org/news/releases/rss/',
+    'feed:\thttps://example.org/news/releases/rss/',
+    'feed://example.org\t/news/releases/rss/',
+    'feed://127.0.0.1/news/releases/rss/',
+    'feed://localhost/news/releases/rss/',
+    'feed://[::1]/news/releases/rss/',
+    'feed://example.org/news/releases/', // self-link
+  ];
+  html = '<html><head>' +
+    badHrefs.map(href => `<link rel="alternate" type="application/rss+xml" href="${href}">`).join('') +
+    '</head><body><a href="feed://example.org/news/releases/rss/">RSS</a></body></html>';
+  calls.length = 0;
+  const rejected = await mapFeed({ url: origin + '/news/releases/' });
+  assert.equal(rejected.structuredContent.manifestUrl, undefined);
+  assert.deepEqual(rejected.structuredContent.links, []);
+  assert.deepEqual(calls, [origin + '/news/releases/']);
+
+  // Non-ASCII whitespace (U+3000) before feed: stays an ordinary relative URL (never trimmed like String.prototype.trim).
+  html = '<html><head><link rel="alternate" type="application/rss+xml" href="\u3000feed://example.org/news/releases/rss/"></head></html>';
+  calls.length = 0;
+  const ideographicSpace = await mapFeed({ url: origin + '/news/releases/' });
+  assert.equal(ideographicSpace.structuredContent.manifestUrl, undefined);
+  assert.deepEqual(calls, [origin + '/news/releases/', origin + '/news/releases/%E3%80%80feed://example.org/news/releases/rss/']);
+
+  // Rejected feed: links never consume the 3 same-origin feed slots, and off-origin redirects stay blocked.
+  html = '<html><head>' +
+    badHrefs.map(href => `<link rel="alternate" type="application/rss+xml" href="${href}">`).join('') +
+    '<link rel="alternate" type="application/rss+xml" href="feed://example.org/redirect">' +
+    '<link rel="alternate" type="application/rss+xml" href="feed://example.org/news/releases/rss/">' +
+    '</head></html>';
+  calls.length = 0;
+  const afterBad = await mapFeed({ url: origin + '/news/releases/' });
+  assert.equal(afterBad.structuredContent.manifestUrl, origin + '/news/releases/rss/');
+  assert.equal(afterBad.structuredContent.discovered, 1);
+  assert.match(afterBad.structuredContent.warnings[0], /Redirect left requested scope/u);
+  assert.deepEqual(calls, [origin + '/news/releases/', origin + '/redirect', origin + '/news/releases/rss/']);
+
+  // 4. Direct args.url still rejects feed://; engine:"local" still ignores feed:// body links
+  calls.length = 0;
+  const directFeedArg = await mapFeed({ url: 'feed://example.org/news/releases/rss/' });
+  assert.equal(directFeedArg.isError, true);
+  assert.match(directFeedArg.content[0].text, /Only http\(s\) URLs can be fetched, got feed:/u);
+  assert.deepEqual(calls, []);
+
+  html = '<html><body><a href="feed://example.org/news/releases/rss/">RSS</a><a href="/news/releases/ok/">OK</a></body></html>';
+  calls.length = 0;
+  const localMap = await callTool(tool, { engine: 'local', url: origin + '/news/releases/' });
+  assert.deepEqual(localMap.structuredContent.links.map(l => l.url), [origin + '/news/releases/ok/']);
+});
+
+test('mixed feed pages preserve existing http(s) priority, 3-slot cap, dedup, and truncation parity', async t => {
+  const makeRss = slug => `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+    <item><title>Entry ${slug}</title><link>/posts/${slug}</link></item>
+  </channel></rss>`;
+  const link = href => `<link rel="alternate" type="application/rss+xml" href="${href}">`;
+  let html = '';
+  let okPaths = new Set();
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    const { pathname } = new URL(url);
+    if (pathname === '/mixed/') return response(html, 'text/html; charset=UTF-8');
+    if (okPaths.has(pathname)) return response(makeRss(pathname.slice(1)), 'application/rss+xml');
+    return new Response('gone', { status: 404 });
+  });
+
+  // 1. 1 stale feed:// before valid https:// -> never fetches stale feed:// (2 GETs, truncated:false)
+  html = `<html><head>${link('feed://example.org/stale1')}${link('https://example.org/good')}</head></html>`;
+  okPaths = new Set(['/good']);
+  calls.length = 0;
+  const oneStale = await mapFeed({ url: origin + '/mixed/' });
+  assert.equal(oneStale.structuredContent.manifestUrl, origin + '/good');
+  assert.equal(oneStale.structuredContent.discovered, 1);
+  assert.equal(oneStale.structuredContent.truncated, false);
+  assert.deepEqual(oneStale.structuredContent.warnings, []);
+  assert.deepEqual(calls, [origin + '/mixed/', origin + '/good']);
+
+  // 2. 3 stale feed:// before valid https:// -> https:// is NOT evicted (2 GETs, truncated:false)
+  html = `<html><head>${link('feed://example.org/stale1')}${link('feed://example.org/stale2')}${link('feed://example.org/stale3')}${link('https://example.org/good')}</head></html>`;
+  calls.length = 0;
+  const threeStale = await mapFeed({ url: origin + '/mixed/' });
+  assert.equal(threeStale.structuredContent.manifestUrl, origin + '/good');
+  assert.equal(threeStale.structuredContent.discovered, 1);
+  assert.equal(threeStale.structuredContent.truncated, false);
+  assert.deepEqual(threeStale.structuredContent.warnings, []);
+  assert.deepEqual(calls, [origin + '/mixed/', origin + '/good']);
+
+  // 3. Partial fallback: 2 broken https:// + 1 valid feed:// -> succeeds in remaining 3rd slot (truncated:false)
+  html = `<html><head>${link('/bad1')}${link('/bad2')}${link('feed://example.org/good')}</head></html>`;
+  calls.length = 0;
+  const partialFallback = await mapFeed({ url: origin + '/mixed/' });
+  assert.equal(partialFallback.structuredContent.manifestUrl, origin + '/good');
+  assert.equal(partialFallback.structuredContent.discovered, 1);
+  assert.equal(partialFallback.structuredContent.truncated, false);
+  assert.deepEqual(calls, [origin + '/mixed/', origin + '/bad1', origin + '/bad2', origin + '/good']);
+
+  // 4. Full Tier-1 exhaustion: 3 broken https:// + 1 valid feed:// -> 0 extra GETs, truncated:true
+  html = `<html><head>${link('/bad1')}${link('/bad2')}${link('/bad3')}${link('feed://example.org/good')}</head></html>`;
+  calls.length = 0;
+  const fullExhaust = await mapFeed({ url: origin + '/mixed/' });
+  assert.equal(fullExhaust.structuredContent.manifestUrl, undefined);
+  assert.equal(fullExhaust.structuredContent.discovered, 0);
+  assert.equal(fullExhaust.structuredContent.truncated, true);
+  assert.deepEqual(calls, [origin + '/mixed/', origin + '/bad1', origin + '/bad2', origin + '/bad3']);
+
+  // 5. Same URL in both feed:// and https:// when failing -> fetched ONCE, never refetched in Tier 2
+  html = `<html><head>${link('feed://example.org/bad1')}${link('https://example.org/bad1')}</head></html>`;
+  okPaths = new Set();
+  calls.length = 0;
+  const dupFail = await mapFeed({ url: origin + '/mixed/' });
+  assert.equal(dupFail.structuredContent.discovered, 0);
+  assert.equal(dupFail.structuredContent.truncated, false);
+  assert.deepEqual(calls, [origin + '/mixed/', origin + '/bad1']);
+
+  // 6. Overflow dedup: [feed://a, feed://b, feed://c, feed://d, https://a] -> succeeds cleanly when a works, bounded [a,b,c] + truncated:true when a fails
+  html = `<html><head>${link('feed://example.org/a')}${link('feed://example.org/b')}${link('feed://example.org/c')}${link('feed://example.org/d')}${link('https://example.org/a')}</head></html>`;
+  okPaths = new Set(['/a']);
+  calls.length = 0;
+  const overflowDirectOk = await mapFeed({ url: origin + '/mixed/' });
+  assert.equal(overflowDirectOk.structuredContent.manifestUrl, origin + '/a');
+  assert.equal(overflowDirectOk.structuredContent.truncated, false);
+  assert.deepEqual(calls, [origin + '/mixed/', origin + '/a']);
+
+  okPaths = new Set(['/c']);
+  calls.length = 0;
+  const overflowDirectFail = await mapFeed({ url: origin + '/mixed/' });
+  assert.equal(overflowDirectFail.structuredContent.manifestUrl, origin + '/c');
+  assert.equal(overflowDirectFail.structuredContent.truncated, true);
+  assert.deepEqual(calls, [origin + '/mixed/', origin + '/a', origin + '/b', origin + '/c']);
+
+  // 7. Pure feed:-only with 4 distinct links -> bounded to 3 fetches + truncated:true
+  html = `<html><head>${link('feed://example.org/f1')}${link('feed://example.org/f2')}${link('feed://example.org/f3')}${link('feed://example.org/f4')}</head></html>`;
+  okPaths = new Set(['/f3']);
+  calls.length = 0;
+  const fourFeeds = await mapFeed({ url: origin + '/mixed/' });
+  assert.equal(fourFeeds.structuredContent.manifestUrl, origin + '/f3');
+  assert.equal(fourFeeds.structuredContent.truncated, true);
+  assert.deepEqual(calls, [origin + '/mixed/', origin + '/f1', origin + '/f2', origin + '/f3']);
+});
