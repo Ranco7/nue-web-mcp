@@ -98,7 +98,7 @@ test('large complete native JSON > 90 KB preserves exact field coordinates acros
   }), {});
   assert.ok(sliceRes.structuredContent.text.startsWith(tagEv.quote));
 
-  // 2. Including the 72 KB assets array succeeds cleanly (complete in JSON continuation archive under 6500B).
+  // 2. Typed assets array projects only requested `{ name }` properties with leaf coordinates (fitting inline in 6500B).
   const withAssetsSchema = {
     type: 'object',
     properties: {
@@ -114,26 +114,46 @@ test('large complete native JSON > 90 KB preserves exact field coordinates acros
   const withAssets = await inspect({ schema: withAssetsSchema, maxChars: 4000, maxUtf8Bytes: 6500 });
   assert.ok(Buffer.byteLength(withAssets.content[0].text) <= 6500);
   assert.equal(withAssets.structuredContent.extraction.status, 'complete');
-  assert.ok(withAssets.structuredContent.continuation?.id);
+  assert.equal(withAssets.structuredContent.fields.tag_name, '0.14.0');
+  assert.equal(withAssets.structuredContent.fields.assets.length, 42);
+  assert.deepEqual(Object.keys(withAssets.structuredContent.fields.assets[0]), ['name']);
+  assert.equal(withAssets.structuredContent.fields.assets[0].name, 'uv-asset-0.tar.gz');
+  assert.equal(withAssets.structuredContent.fields.assets[41].name, 'uv-asset-41.tar.gz');
+
+  // Full budget returns all 6 projected fields and all 47 exact leaf evidence pointers.
+  const fullAssets = await inspect({ schema: withAssetsSchema, maxChars: 4000, maxOutputChars: 200000, maxUtf8Bytes: 200000 });
+  assert.equal(fullAssets.structuredContent.extraction.status, 'complete');
+  assert.equal(fullAssets.structuredContent.fields.assets.length, 42);
+  assert.equal(fullAssets.structuredContent.evidence.length, 47);
+  for (const row of fullAssets.structuredContent.evidence) {
+    assert.equal(raw.slice(row.start, row.end), row.quote, row.path);
+  }
+  assert.equal(fullAssets.structuredContent.evidence.find(row => row.path === '/assets/0/name')?.quote, '"uv-asset-0.tar.gz"');
+  assert.equal(fullAssets.structuredContent.evidence.find(row => row.path === '/assets/41/name')?.quote, '"uv-asset-41.tar.gz"');
+
+  // 3. Open compound `{ type: 'array' }` (no `items`) retains full unprojected compound objects + single `/assets` quote.
+  const openCompoundSchema = {
+    ...withAssetsSchema,
+    properties: { ...withAssetsSchema.properties, assets: { type: 'array' } },
+  };
+  const compoundClipped = await inspect({ schema: openCompoundSchema, maxChars: 4000, maxUtf8Bytes: 6500 });
+  assert.ok(Buffer.byteLength(compoundClipped.content[0].text) <= 6500);
+  assert.equal(compoundClipped.structuredContent.extraction.status, 'complete');
+  assert.ok(compoundClipped.structuredContent.continuation?.id);
   let archivedJson = '';
   for (let offset = 0; ; ) {
     const chunk = await callTool(readOutDef, readOutDef.input.parse({
-      id: withAssets.structuredContent.continuation.id, offset, maxOutputChars: 80000, maxUtf8Bytes: 100000,
+      id: compoundClipped.structuredContent.continuation.id, offset, maxOutputChars: 80000, maxUtf8Bytes: 100000,
     }), {});
     archivedJson += chunk.structuredContent.text;
     if (chunk.structuredContent.nextOffset === undefined) break;
     offset = chunk.structuredContent.nextOffset;
   }
   const archived = JSON.parse(archivedJson);
-  assert.equal(archived.fields.tag_name, '0.14.0');
   assert.equal(archived.fields.assets.length, 42);
+  assert.equal(archived.fields.assets[0].id, 1000);
   assert.equal(archived.evidence.length, 6);
-
-  // Full budget returns all 6 fields including all 42 assets directly inline with exact offsets.
-  const fullAssets = await inspect({ schema: withAssetsSchema, maxChars: 4000, maxOutputChars: 200000, maxUtf8Bytes: 200000 });
-  assert.equal(fullAssets.structuredContent.extraction.status, 'complete');
-  assert.equal(fullAssets.structuredContent.fields.assets.length, 42);
-  const assetsEv = fullAssets.structuredContent.evidence.find(row => row.path === '/assets');
+  const assetsEv = archived.evidence.find(row => row.path === '/assets');
   assert.equal(raw.slice(assetsEv.start, assetsEv.end), assetsEv.quote);
 });
 
