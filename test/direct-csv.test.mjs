@@ -11,20 +11,25 @@ test('Read Pages preserves short publisher CSV as text without treating HTML or 
     ['rows', 'text/csv', rows + '\n'],
     ['markup-cell', 'text/csv', '<html>,kind\n1,2'],
     ['wrapped-cells', 'text/csv', '<html>,kind\n1,<pre>'],
+    ['csv-preview', 'text/csv-preview', header],
     ['empty', 'text/csv', '\r\n'],
     ['html.csv', 'text/html', shell],
     ['wrong-type', 'text/csv', shell],
-    ['csv-lookalike', 'text/csv-preview', header],
   ];
-  const urls = cases.map(([path]) => 'https://example.org/' + path);
+  const extra = [
+    ['csv-preview-html', 'text/csv-preview', shell],
+    ['malformed-text', 'text/a/b', header],
+  ];
+  const all = new Map([...cases, ...extra].map(([path, type, body]) => ['https://example.org/' + path, [type, body]]));
   t.mock.method(globalThis, 'fetch', async url => {
-    const [, type, body] = cases[urls.indexOf(String(url))];
+    const [type, body] = all.get(String(url));
     return new Response(body, { headers: { 'content-type': type } });
   });
   const tool = getTools('full').find(t => t.name === 'nue_mcp_read_pages');
-  const args = tool.input.parse({ urls, reader: 'direct' });
-  const response = await callTool(tool, args, { fetch: { publicOnly: true } });
-  const { results } = response.structuredContent;
-  assert.deepEqual(results.slice(0, 4).map(r => r.text), [header, rows, '<html>,kind\n1,2', '<html>,kind\n1,<pre>']);
-  for (const row of results.slice(4)) assert.equal(row.attempts[0].code, 'EMPTY');
+  const read = async list => (await callTool(tool, tool.input.parse({
+    urls: list.map(([path]) => 'https://example.org/' + path), reader: 'direct',
+  }), { fetch: { publicOnly: true } })).structuredContent.results;
+  const results = await read(cases);
+  assert.deepEqual(results.slice(0, 5).map(r => r.text), [header, rows, '<html>,kind\n1,2', '<html>,kind\n1,<pre>', header]);
+  for (const row of [...results.slice(5), ...(await read(extra))]) assert.equal(row.attempts[0].code, 'EMPTY');
 });
