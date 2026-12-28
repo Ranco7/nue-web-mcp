@@ -166,6 +166,8 @@ test('mislabelled HTML challenge and soft-503 pages under non-HTML text/* or JSO
   const sjisTurtle = Buffer.concat([Buffer.from('# ', 'ascii'), Buffer.from([0x93, 0x8c, 0x8b, 0x9e]), Buffer.from('\n<http://example.org/a> a <http://example.org/B> .', 'ascii')]);
 
   const mislabelled = [
+    ['csv-alias-challenge', 'application/csv', challengeHtml],
+    ['csv-alias-503', 'application/csv', npsSoft503Html],
     ['turtle-challenge', 'text/turtle; charset=utf-8', challengeHtml],
     ['turtle-503', 'text/turtle; charset=utf-8', npsSoft503Html],
     ['calendar-503', 'text/calendar; charset=utf-8', npsSoft503Html],
