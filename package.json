@@ -1,6 +1,6 @@
 {
   "name": "nue-web-mcp",
-  "version": "2026.12.27",
+  "version": "2026.12.28",
   "description": "Web reading and search for AI agents over MCP.",
   "repository": {
     "type": "git",
