@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {findEvidencePassages, NAMED_DEFINITION_EVIDENCE} from '../lib/passages.mjs';
+import {findEvidencePassages, namedDefinitionEvidence, NAMED_DEFINITION_EVIDENCE} from '../lib/passages.mjs';
 import {readPages} from '../lib/research.mjs';
 import {budgetOutput} from '../lib/output-budget.mjs';
 
@@ -50,4 +50,14 @@ test('exact query remains unchanged', () => {
   const exact=findEvidencePassages(text,'"URI"');
   assert.equal(exact.length,3);
   assert.ok(exact.every(p=>p.text==='URI'&&p.queryMatch==='exact'));
+});
+
+test('hard-wrapped definition stays an intact paragraph; clipped or unfinished paragraphs are rejected', () => {
+  const body='A "U-label" is an IDNA-valid string of Unicode characters, in\n   Normalization Form C (NFC) and including at least one non-ASCII\n   character.';
+  const text='Introduction.\n\n'+body+'\n\nMore discussion.';
+  const [hit]=namedDefinitionEvidence(text,'U-label definition',17);
+  assert.equal(hit.text,body);
+  assert.equal(hit.text,text.slice(hit.start-17,hit.end-17));
+  assert.deepEqual(namedDefinitionEvidence(body,'U-label definition'),[]);
+  assert.deepEqual(namedDefinitionEvidence(body.slice(0,-11)+'\n\nMore discussion.','U-label definition'),[]);
 });
